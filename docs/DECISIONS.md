@@ -1,56 +1,56 @@
-# Architecture Decision Records
+# Реестр архитектурных решений (Architecture Decision Records)
 
-## ADR-001: PWA as the first client
-**Status:** Accepted  
-**Decision:** Build a responsive PWA before native apps.  
-**Reason:** One client codebase across browser and installable experiences.  
-**Trade-off:** Browser lifecycle cannot guarantee always-on strategy execution.
+## ADR-001: PWA в качестве первого клиентского приложения
+**Статус:** Принято  
+**Решение:** Разработка адаптивного PWA перед созданием нативных приложений.  
+**Причина:** Единая кодовая база для браузера и устанавливаемого приложения на десктопе и смартфонах.  
+**Компромисс:** Жизненный цикл браузера не может гарантировать непрерывное фоновое исполнение стратегий при закрытии приложения.
 
-## ADR-002: Node.js backend
-**Status:** Accepted  
-**Decision:** Node.js + TypeScript backend.  
-**Reason:** Shared language/tooling and strong network I/O ecosystem.  
-**Trade-off:** CPU-heavy backtests may later require workers or a separate compute component after measurement.
+## ADR-002: Бэкенд на Node.js + TypeScript
+**Статус:** Принято  
+**Решение:** Бэкенд на базе Node.js и TypeScript.  
+**Причина:** Единый стек языков и инструментов между клиентом и сервером, развитая экосистема сетевого ввода-вывода (I/O).  
+**Компромисс:** Для тяжелых вычислений при глубоком бэктестинге в будущем может потребоваться вынос расчетов в воркеры (Worker Threads) или отдельный сервис после проведения замеров производительности.
 
-## ADR-003: Modular monolith
-**Status:** Accepted  
-**Decision:** One web app and one backend with domain modules.  
-**Reason:** Simpler operations and development than microservices.  
-**Trade-off:** Internal boundaries must remain explicit.
+## ADR-003: Модульный монолит
+**Статус:** Принято  
+**Решение:** Одно веб-приложение и один бэкенд с четко очерченными внутренними модулями.  
+**Причина:** Значительно более простая разработка, тестирование и развертывание по сравнению с микросервисами.  
+**Компромисс:** Необходимо строго следить за границами модулей и не допускать хаотичных циклических зависимостей.
 
-## ADR-004: Automation-first product
-**Status:** Accepted  
-**Decision:** Strategy configuration and automated execution are the central workflow; manual buy/sell is not the product's defining feature.  
-**Reason:** The product differentiates itself as a strategy sandbox and algorithmic trading workspace.  
-**Trade-off:** Strategy lifecycle, simulation, risk, and visualization become core domain concerns.
+## ADR-004: Продукт с упором на автоматизацию (Automation-first)
+**Статус:** Принято  
+**Решение:** Настройка и автоматическое исполнение стратегий — ключевой пользовательский сценарий платформы; ручная торговля не является основной функцией.  
+**Причина:** Платформа позиционируется как лаборатория стратегий и среда для алгоритмического трейдинга.  
+**Компромисс:** Жизненный цикл стратегий, симуляция, расчет рисков и их визуализация становятся центральными элементами архитектуры.
 
-## ADR-005: Shared strategy and order contracts
-**Status:** Accepted as target architecture  
-**Decision:** Backtest and paper modes should use the same strategy interface, canonical order model, and risk checks; future live mode should reuse these contracts where safe.  
-**Reason:** Reduce behavior drift between modes.  
-**Trade-off:** Execution adapters still differ and simulated fills cannot exactly match real exchange fills.
+## ADR-005: Единые контракты стратегий, ордеров и рисков
+**Статус:** Принято как целевая архитектура  
+**Решение:** Бэктестинг и демо-торговля используют единый интерфейс стратегий, каноническую модель ордеров и общие проверки рисков. Будущий боевой режим также должен переиспользовать эти контракты.  
+**Причина:** Минимизация расхождений в логике работы алгоритмов между тестированием на истории и реальным рынком.  
+**Компромисс:** Адаптеры исполнения по своей природе различаются, и симулированные ордера не могут гарантировать абсолютно идентичные результаты на реальной бирже.
 
-## ADR-006: Explicit exchange execution model
-**Status:** Accepted as requirement  
-**Decision:** Model maker/taker fees, funding, precision, minimum order values, spread/slippage, and other applicable rules explicitly and version their snapshots.  
-**Reason:** Backtests and paper results should be meaningful and reproducible.  
-**Trade-off:** Some data may be unavailable or account-specific; such values must be labeled as assumptions.
+## ADR-006: Явная модель биржевого исполнения
+**Статус:** Принято как требование  
+**Решение:** Моделирование комиссий мейкера/тейкера, ставок финансирования, точности тика/лота, минимальных размеров ордера и проскальзывания должно быть явным и версионированным.  
+**Причина:** Результаты бэктестинга и виртуальной торговли должны быть реалистичными и воспроизводимыми.  
+**Компромисс:** Некоторые данные могут быть закрытыми или зависеть от VIP-уровня аккаунта; такие значения должны явно задаваться пользователем и помечаться как допущения.
 
-## ADR-007: Public market data before authenticated trading
-**Status:** Accepted  
-**Decision:** MVP uses public data only; no private account credentials.  
-**Reason:** Reduce risk and focus on terminal foundation.
+## ADR-007: Публичные данные до подключения реальных аккаунтов
+**Статус:** Принято  
+**Решение:** В MVP используются исключительно публичные биржевые данные без ввода приватных ключей доступа.  
+**Причина:** Снижение рисков безопасности и концентрация на качестве фундамента терминала.
 
-## ADR-008: Local-first MVP persistence
-**Status:** Accepted  
-**Decision:** LocalStorage for small preferences, IndexedDB for structured cache. No database in v0.1.  
-**Reason:** Avoid infrastructure before durable server-side strategy sessions are needed.
+## ADR-008: Локальное хранение настроек в MVP (Local-first)
+**Статус:** Принято  
+**Решение:** Использование `LocalStorage` для параметров интерфейса и `IndexedDB` для структурированного кэша. База данных SQL/NoSQL в v0.1 не используется.  
+**Причина:** Избежание лишней инфраструктуры до момента, когда потребуются постоянные серверные торговые сессии.
 
-## ADR-009: REST-first market data
-**Status:** Accepted baseline  
-**Decision:** Start with REST and controlled refresh; add WebSocket when required.  
-**Reason:** Easier to test and robust on unstable networks.
+## ADR-009: Архитектура REST-first для рыночных данных
+**Статус:** Принято как базовый уровень  
+**Решение:** Начать с REST-запросов и контролируемого обновления; добавить WebSocket при возникновении реальной необходимости.  
+**Причина:** Значительно проще в тестировании, надежно работает на нестабильных сетях и не перегружает клиента.
 
-## ADR-010: MIT license
-**Status:** Accepted  
-**Decision:** MIT license with copyright holder/year filled before publication.
+## ADR-010: Лицензия MIT
+**Статус:** Принято  
+**Решение:** Распространение проекта под открытой лицензией MIT.

@@ -1,79 +1,78 @@
-# Roadmap
+# Дорожная карта проекта (Roadmap)
 
-## Phase 0 — Foundation
-- [x] Approve project name, PWA, MIT, Node backend.
-- [x] Clarify automation-first product identity.
-- [x] Define terminal, strategy, backtest, paper, and future live modes.
-- [x] Define simulation-parity principles and limitations.
-- [ ] Create GitHub repository and finalize MIT copyright details.
-- [ ] Select first market-data provider.
+## Этап 0 — Фундамент проекта (Phase 0 — Foundation)
+- [x] Утвердить концепцию, название Open Trade Sandbox, PWA, лицензию MIT и Node.js бэкенд.
+- [x] Зафиксировать философию продукта с фокусом на автоматизацию (automation-first).
+- [x] Определить спецификации терминала, библиотеки стратегий, бэктеста, демо и боевого режимов.
+- [x] Сформулировать принципы паритета симуляции и честные ограничения виртуального исполнения.
+- [x] Инициализировать Git-репозиторий на GitHub.
+- [ ] Заполнить реквизиты автора в файле лицензии MIT.
+- [ ] Выбрать первого публичного поставщика рыночных данных (Binance).
 
-## Phase 1 — Terminal Foundation v0.1
-- [ ] React/TypeScript/Vite PWA shell.
-- [ ] Node.js API scaffold and health endpoint.
-- [ ] One public market-data provider adapter.
-- [ ] Normalized OHLCV and symbol metadata.
-- [ ] Pair and timeframe selector.
-- [ ] Candlestick chart and volume.
-- [ ] Chart settings: colors/theme, grid, scale, fullscreen.
-- [ ] Basic drawing tools and chart interactions (stage according to effort).
-- [ ] Watchlist and local preferences.
-- [ ] Loading, offline, stale, timeout, and error states.
-- [ ] CI, tests, setup docs, v0.1 acceptance review.
+## Этап 1 — Фундамент Терминала (Phase 1 — Terminal Foundation v0.1)
+- [ ] Каркас PWA-клиента на React + TypeScript + Vite.
+- [ ] Каркас Node.js API (Fastify) с эндпоинтом проверки статуса `/api/v1/health`.
+- [ ] Адаптер для получения публичных рыночных данных одной биржи (Binance).
+- [ ] Модуль нормализации и валидации свечей OHLCV и метаданных торговых пар.
+- [ ] Селектор выбора торговой пары и переключатель таймфреймов.
+- [ ] Интерактивный свечной график и гистограмма объемов торгов (TradingView Lightweight Charts).
+- [ ] Настройки графика: цветовая палитра/тема, отображение сетки, шкала цен, полноэкранный режим.
+- [ ] Базовые инструменты рисования и взаимодействия с графиком (поэтапно).
+- [ ] Панель избранного (вотчлист) и локальное сохранение предпочтений пользователя.
+- [ ] Обработка состояний загрузки, потери сети (offline), устаревших данных и ошибок API.
+- [ ] Автотесты, документация по запуску, приемка версии v0.1.
 
-## Phase 2 — Strategy Library and Strategy Lab
-- [ ] Define deterministic strategy interface and configuration schema.
-- [ ] Strategy catalog with documentation and risk notes.
-- [ ] Initial built-ins: EMA crossover, RSI-based, MACD-based, grid.
-- [ ] Presets and editable parameter sets.
-- [ ] Validate parameter ranges and market/timeframe compatibility.
-- [ ] Strategy lifecycle UI: configure, validate, start, pause, stop.
-- [ ] Strategy event markers on chart.
-- [ ] Safe custom-strategy development approach and isolation review.
+## Этап 2 — Библиотека и Лаборатория стратегий (Phase 2 — Strategy Library & Lab)
+- [ ] Определение детерминированного интерфейса стратегий и схемы валидации параметров.
+- [ ] Каталог готовых встроенных стратегий с описанием логики и профиля риска.
+- [ ] Реализация базовых встроенных алгоритмов: пересечение EMA, логика RSI, сигналы MACD, сеточный робот (Grid).
+- [ ] Механизм пресетов и редактирования наборов параметров.
+- [ ] Валидация диапазонов значений и совместимости с выбранным таймфреймом.
+- [ ] Интерфейс жизненного цикла стратегии: настройка, валидация, запуск, пауза, остановка.
+- [ ] Отображение меток событий стратегии прямо на графике.
+- [ ] Проектирование безопасной песочницы для разработки пользовательских стратегий.
 
-## Phase 3 — Backtesting Engine
-- [ ] Historical candle/data retrieval and gap handling.
-- [ ] Deterministic event-driven simulation.
-- [ ] Same strategy interface as paper mode.
-- [ ] Configurable starting capital, maker/taker fees, funding, spread/slippage.
-- [ ] Precision, lot/tick size, minimum order rules.
-- [ ] Avoid look-ahead bias and document candle execution assumptions.
-- [ ] Trades, equity curve, drawdown, fees, performance report.
-- [ ] Chart overlays and historical playback/replay.
-- [ ] Reproducibility: store strategy version, parameters, data range, and execution-model snapshot.
+## Этап 3 — Движок бэктестинга (Phase 3 — Backtesting Engine)
+- [ ] Модуль загрузки глубоких исторических свечей и обнаружение пропусков в данных (gaps).
+- [ ] Детерминированная событийно-ориентированная симуляция исполнения.
+- [ ] Использование идентичного интерфейса стратегий, общего с демо-режимом.
+- [ ] Конфигурация стартового капитала, комиссий мейкера/тейкера, ставок фандинга и проскальзывания.
+- [ ] Учет биржевых шагов цены, лота и минимальных объемов ордеров.
+- [ ] Исключение заглядывания в будущее (no look-ahead bias) и явная фиксация момента исполнения свечи.
+- [ ] Построение аналитического отчета: список сделок, кривая эквити, просадка, уплаченные комиссии, коэффициенты эффективности.
+- [ ] Визуальные оверлеи и пошаговый плеер воспроизведения сделок на графике.
+- [ ] 100% воспроизводимость: сохранение версий алгоритма, параметров, диапазона данных и модели исполнения.
 
-## Phase 4 — Demo / Paper Trading
-- [ ] Virtual account ledger, balances, positions, and order history.
-- [ ] Simulated order lifecycle and fills.
-- [ ] Run built-in and custom strategies on live market data.
-- [ ] Reuse strategy contracts and canonical order/risk model from backtesting.
-- [ ] Apply exchange-specific fee/rule/funding snapshots where available.
-- [ ] Pause/stop and safe shutdown behavior.
-- [ ] Clearly distinguish simulated from real account values.
-- [ ] Explain differences from real execution.
+## Этап 4 — Демо / Виртуальная торговля (Phase 4 — Demo / Paper Trading)
+- [ ] Виртуальный баланс, журнал проводок, учет маржи, открытых позиций и истории заявок.
+- [ ] Симуляция полного жизненного цикла ордеров и частичных исполнений.
+- [ ] Запуск встроенных и пользовательских стратегий на реальном потоке рыночных данных.
+- [ ] Переиспользование канонических контрактов ордеров и проверок риска из модуля бэктеста.
+- [ ] Применение актуальных срезов комиссий и ставок финансирования выбранной биржи.
+- [ ] Безопасная остановка стратегий и заданное поведение для незакрытых позиций.
+- [ ] Четкая визуальная маркировка всех виртуальных данных лейблом DEMO.
+- [ ] Прозрачное объяснение факторов отличия виртуальной торговли от реального рынка.
 
-## Phase 5 — Advanced terminal and research
-- [ ] More indicators and drawing tools.
-- [ ] Multi-chart layouts and templates.
-- [ ] Strategy comparison and parameter sweeps.
-- [ ] Alerts and notifications.
-- [ ] Export/import strategy configurations and reports.
+## Этап 5 — Продвинутый анализ и мульти-графики (Phase 5 — Advanced Terminal)
+- [ ] Расширенный набор технических индикаторов и графических инструментов.
+- [ ] Мультиоконные сетки графиков и пользовательские шаблоны рабочих пространств.
+- [ ] Сравнение нескольких стратегий и перебор параметров (parameter sweep).
+- [ ] Система рыночных и системных уведомлений/алертов.
+- [ ] Экспорт и импорт конфигураций стратегий и отчетов о тестировании.
 
-## Phase 6 — AI research assistant (optional)
-- [ ] Provider-agnostic model interface.
-- [ ] Strategy explanation and code/config drafting.
-- [ ] Backtest report interpretation with uncertainty.
-- [ ] Human approval before any strategy change.
-- [ ] AI is not in the deterministic execution loop.
+## Этап 6 — Опциональный ИИ-ассистент (Phase 6 — AI Research Assistant)
+- [ ] Провайдер-независимый интерфейс подключения языковых моделей (LLM).
+- [ ] Помощь в объяснении стратегий, генерации параметров и написании кода алгоритмов.
+- [ ] Анализ и интерпретация отчетов бэктестов с указанием неопределенностей.
+- [ ] Обязательное подтверждение человеком любых изменений в стратегиях.
+- [ ] ИИ не участвует в детерминированном контуре реального исполнения сделок.
 
-## Phase 7 — Exchange account connectivity and live algorithms (separate approval)
-- [ ] Threat model and security review.
-- [ ] Read-only account connection first.
-- [ ] Protected server-side secret storage.
-- [ ] Account-specific fee tiers and permissions.
-- [ ] Live execution adapter with idempotency and reconciliation.
-- [ ] Hard risk limits, kill switch, audit log, explicit confirmation.
-- [ ] Extensive paper-vs-live validation.
-- [ ] Persistent server-side/agent runtime independent of browser lifecycle.
+## Этап 7 — Подключение биржевых аккаунтов и реальная торговля (Phase 7 — Live Trading)
+- [ ] Анализ угроз безопасности и комплексный аудит.
+- [ ] Подключение API-ключей строго с правами "только чтение" на первом шаге.
+- [ ] Защищенное серверное хранилище секретов с шифрованием.
+- [ ] Адаптер боевого исполнения с контролем идемпотентности и сверкой состояния.
+- [ ] Жесткие лимиты рисков, кнопка экстренной остановки (Kill Switch) и журнал аудита действий.
+- [ ] Автономный серверный сервис для гарантированного исполнения стратегий вне зависимости от браузера.
 
-Live trading is not automatically authorized by this roadmap. It requires a separate product and security approval.
+*Внимание:* Реальная торговля не авторизуется автоматически этой дорожной картой и требует отдельного согласования безопасности и функционала.

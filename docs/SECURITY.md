@@ -1,25 +1,25 @@
-# Security Baseline
+# Базовые правила безопасности (Security Baseline)
 
-## MVP rules
-- No exchange API keys or private credentials are required.
-- Do not request or store exchange secrets in the frontend.
-- Do not commit `.env` files, tokens, cookies, private keys, or personal data.
-- Validate and bound all user-controlled API parameters.
-- Apply request timeouts and safe error mapping to upstream calls.
-- Do not expose stack traces, environment variables, or internal secrets in API responses.
-- Avoid logging full upstream payloads if they may contain sensitive data.
-- Keep dependencies minimal and review license/security advisories before adoption.
+## Правила для этапа MVP
+- **Никаких приватных ключей:** в MVP не используются и не требуются API-ключи от биржевых аккаунтов.
+- **Никаких секретов на фронтенде:** строго запрещено запрашивать, передавать или хранить биржевые секреты в клиентском браузере.
+- **Чистота репозитория:** никогда не коммитьте файлы `.env`, токены, cookie-файлы, приватные ключи и персональные данные.
+- **Валидация запросов:** все параметры, приходящие от пользователя в API, должны валидироваться и ограничиваться по диапазонам.
+- **Сетевые таймауты:** запросы к внешним биржевым сервисам должны иметь явные таймауты и безопасную обработку ошибок.
+- **Безопасные ответы API:** ответы сервера не должны содержать стектрейсы (stack traces), переменные окружения или внутренние системные пути.
+- **Логирование:** избегайте логирования полных ответов внешних API, если они потенциально могут содержать чувствительную информацию.
+- **Минимум зависимостей:** подключайте только необходимые библиотеки и проверяйте их на известные уязвимости перед добавлением в проект.
 
-## Future authenticated integrations
-Any future account connection requires a separate security design:
-- Prefer read-only permissions first.
-- Never request withdrawal permissions.
-- Encrypt secrets at rest and restrict access.
-- Keep secrets server-side, not in browser storage or client bundles.
-- Provide revoke/disconnect functionality.
-- Add audit logs and explicit user consent.
-- Separate paper-trading and live-trading environments.
-- Require risk limits, confirmation steps, and a kill switch before any live execution.
+## Будущая интеграция реальных аккаунтов (Live Trading)
+Любое будущее подключение боевых аккаунтов потребует отдельного проектирования безопасности:
+- На первом этапе подключаются только ключи с правами **«только чтение» (Read-Only)**.
+- **Запрет прав на вывод средств:** права на вывод криптовалюты (Withdrawal) никогда не запрашиваются платформой.
+- Шифрование секретов в базе данных при хранении (encryption at rest) и жесткое разграничение доступа.
+- Хранение секретов строго на стороне защищенного сервера, без отправки в браузер.
+- Возможность мгновенного отзыва ключей и отключения аккаунта пользователем.
+- Полный журнал аудита всех торговых действий с явным подтверждением критических операций.
+- Строгая изоляция среды демо-торговли от среды реальных сделок.
+- Обязательное наличие жестких лимитов риска и кнопки экстренной остановки всех торгов (**Kill Switch**).
 
-## Important limitation
-A PWA cannot guarantee background execution after the browser is closed. Any future always-on automation must run in a separately designed, secured service or agent.
+## Важное техническое ограничение
+Браузерное PWA-приложение не способно гарантировать выполнение торговых алгоритмов в фоне после закрытия браузера. Любая надежная круглосуточная автоматизация должна работать в отдельно спроектированном защищенном серверном сервисе или локальном агенте.

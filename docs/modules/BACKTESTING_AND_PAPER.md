@@ -1,41 +1,41 @@
-# Backtesting and Paper Trading — Future Module Specification
+# Бэктестинг и Демо-торговля — Спецификация модуля (Backtesting and Paper Trading)
 
-## Goal
-Offer a coherent path from historical strategy testing to forward demo testing using the same strategy definitions and canonical execution model.
+## Цель модуля
+Обеспечить единый и прозрачный путь от исторического тестирования стратегий до их запуска на демо-счете реального времени с использованием идентичного кода стратегии и канонической модели исполнения.
 
-## Backtest inputs
-- provider, market, symbol, interval;
-- historical start/end;
-- strategy ID/version and parameter snapshot;
-- starting capital;
-- fee schedule (maker/taker where relevant);
-- funding rates and settlement interval for applicable derivatives;
-- spread/slippage assumptions;
-- precision, tick/lot size, minimum order value;
-- order-fill assumptions and data-quality settings.
+## Входные параметры бэктестинга
+- Провайдер данных, тип рынка, торговая пара и таймфрейм свечей.
+- Точный исторический диапазон (дата и время начала и окончания).
+- Версия стратегии и снимок параметров конфигурации.
+- Размер стартового депозита.
+- Сетка торговых комиссий (maker/taker).
+- Ставки финансирования (funding rate) и интервал начисления для деривативов.
+- Допущения по спреду и проскальзыванию (slippage).
+- Шаг цены (tick size), шаг объема (lot size) и минимальная сумма заявки.
+- Модель исполнения ордеров и параметры контроля качества данных.
 
-## Backtest outputs
-- completed trades and order events;
-- entry/exit markers and strategy signals on chart;
-- grid levels/updates where applicable;
-- equity curve, net/gross PnL, fees, funding, drawdown;
-- win/loss statistics and trade count;
-- data gaps, assumptions, model version, and reproducibility metadata.
+## Выходные результаты бэктестинга
+- Список совершенных сделок и хронология событий ордеров.
+- Отметки точек входа, выхода и сигналов на графике.
+- Сетка выставленных и исполненных уровней (для Grid-стратегий).
+- График кривой эквити (equity curve), чистая и валовая прибыль (Net/Gross PnL), уплаченные комиссии и фандинг, максимальная просадка (drawdown).
+- Статистика винрейта (win/loss ratio), фактор восстановления, количество сделок.
+- Список обнаруженных пропусков в данных (gaps), принятые допущения и метаданные воспроизводимости.
 
-## No-look-ahead and fill rules
-- A strategy may only use data available at the simulated decision time.
-- Define whether signals are evaluated at candle close and whether fills occur at next candle open or another documented rule.
-- Do not assume a fill merely because the candle touched a price unless the fill model explicitly supports and documents it.
-- Avoid optimistic assumptions about intrabar order sequencing.
-- Include fees and applicable funding in net results.
+## Исключение «заглядывания в будущее» (No-Look-Ahead Bias)
+- Стратегия имеет доступ только к тем данным, которые объективно существовали на момент принятия торгового решения.
+- Четко фиксируется правило: рассчитывается ли сигнал строго по закрытию свечи (`candle close`), и происходит ли исполнение ордера по цене открытия следующей свечи (`next candle open`) или по задокументированному внутрисвечному правилу.
+- Запрещено автоматически считать лимитный ордер исполненным только потому, что тень свечи коснулась уровня цены, если модель исполнения не содержит аргументированного обоснования вероятности исполнения.
+- Исключаются чрезмерно оптимистичные допущения о внутрисвечной последовательности цен.
+- Все итоговые показатели доходности рассчитываются строго за вычетом комиссий и фандинга.
 
-## Paper account
-- Uses current market data and a virtual balance.
-- Simulates order submission, acceptance/rejection, fills, partial fills where modeled, cancellations, positions, fees, and funding.
-- Persists an append-only event/ledger history for reconciliation.
-- Clearly labels every account and order as simulated.
+## Виртуальный счет (Paper Account)
+- Работает на живом потоке рыночных данных с виртуальным балансом.
+- Моделирует полный жизненный цикл ордеров: отправка, подтверждение биржей, отмена, полное или частичное исполнение, учет маржи, позиций, комиссий и периодического фандинга.
+- Ведет неизменяемый журнал проводок (append-only ledger) для сверки баланса.
+- Однозначно маркирует все счета и ордера как симулированные (**DEMO / PAPER**).
 
-## Parity target
-Backtest and paper use the same strategy version, canonical order model, risk checks, and fee/rule configuration schema. For the selected exchange, load current public fee/rule/funding data where possible and store a timestamped snapshot.
+## Паритет между режимами
+Бэктестинг и демо-торговля используют абсолютно идентичный код стратегии, одинаковые структуры ордеров, идентичные проверки риск-менеджера и единую схему конфигурации комиссий. По возможности загружаются актуальные публичные параметры выбранной биржи с сохранением временного снимка.
 
-This does not make the simulator identical to the exchange. Real execution may differ because of account-specific fee tiers, latency, liquidity, queue position, spread, market impact, partial fills, outages, and rapidly changing conditions.
+*Важно:* Это не делает результаты виртуального счета точной копией реальных торгов. Реальное исполнение может отличаться из-за индивидуальных уровней комиссий аккаунта, задержек сети, глубины стакана, очереди заявок, частичных заполнений и внезапных скачков волатильности.

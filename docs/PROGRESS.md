@@ -1,14 +1,18 @@
-# Progress Log
+# Журнал прогресса (Progress Log)
 
-## 2026-11-15 — Project Foundation update
-- Clarified automation-first product identity.
-- Defined strategy selection/configuration/run as the main workflow.
-- Added strategy library/lab, backtest, paper, and future live modes.
-- Specified shared strategy/order/risk contracts across simulation modes.
-- Added execution realism requirements: fees, funding, slippage, precision, minimum sizes.
-- Documented why demo fills cannot be perfectly identical to real fills.
-- Expanded chart requirements for drawing, visual strategy events, and backtest replay.
-- No application source code generated.
+## 15.11.2026 — Перевод документации на русский язык
+- Выполнен аккуратный и качественный перевод всей технической и проектной документации на русский язык.
+- Сохранена и четко сформулирована профессиональная финансовая и инженерная терминология.
 
-## 2026-11-15 — Initial Foundation
-- Prepared project vision, requirements, architecture, roadmap, AI-agent rules, and handoff documentation.
+## 15.11.2026 — Формирование фундамента проекта (Project Foundation)
+- Сформулирована идентичность продукта: упор на автоматизацию (automation-first).
+- Определен основной сценарий взаимодействия: выбор, параметризация и запуск стратегий.
+- Зафиксированы требования к библиотеке стратегий, бэктестингу, демо-счету и боевой торговле.
+- Определены общие контракты стратегий, ордеров и рисков между всеми режимами симуляции.
+- Сформулированы правила реалистичного исполнения: комиссии, фандинг, проскальзывание, шаг цены и лота.
+- Задокументированы фундаментальные отличия симуляции от реального биржевого исполнения.
+- Расширены требования к графику: разметка, отображение событий стратегий, плеер бэктеста.
+- Исходный код приложений еще не создавался.
+
+## 15.11.2026 — Первичная инициализация
+- Подготовлены видение проекта, требования, архитектурные решения, дорожная карта, правила для ИИ и документация передачи контекста.

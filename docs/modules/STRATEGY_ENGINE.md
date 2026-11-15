@@ -1,41 +1,41 @@
-# Strategy Engine — Future Module Specification
+# Движок стратегий — Спецификация модуля (Strategy Engine)
 
-## Purpose
-Run deterministic algorithms against normalized market events and emit strategy intents. Strategies do not place exchange orders directly.
+## Назначение
+Детерминированное исполнение торговых алгоритмов на потоке нормализованных рыночных событий и формирование торговых намерений (intents). Сами стратегии никогда не отправляют ордера на биржу напрямую.
 
-## Built-in strategy candidates
-- EMA crossover / trend following.
-- RSI threshold or mean-reversion strategy.
-- MACD signal strategy.
-- Grid strategy.
-- Additional strategies only after their behavior, risk, and configuration are documented.
+## Кандидаты во встроенные стратегии
+- Пересечение скользящих средних (EMA crossover / трендовая стратегия).
+- Стратегия на основе RSI (торговля от уровней перекупленности/перепроданности).
+- Сигнальная стратегия MACD.
+- Сеточный алгоритм (Grid strategy).
+- Дополнительные стратегии добавляются только после документирования их логики, параметров и рисков.
 
-These are implementation candidates, not recommendations or claims of profitability.
+*Важно:* Данные алгоритмы являются кандидатами для реализации, а не инвестиционными советами или обещаниями доходности.
 
-## Strategy definition
-Each strategy must provide:
-- unique ID, semantic version, name, description;
-- supported market types and intervals;
-- parameter schema, defaults, validation, and constraints;
-- required data inputs;
-- deterministic event/candle handler;
-- serializable state if needed;
-- emitted signal/intent types;
-- documented limitations and risk characteristics.
+## Определение стратегии
+Каждая стратегия декларирует:
+- Уникальный идентификатор (ID), семантическую версию, читаемое название и подробное описание логики.
+- Поддерживаемые типы рынков (spot, futures) и таймфреймы.
+- Схему валидации параметров, значения по умолчанию и допустимые диапазоны.
+- Требуемый состав входных данных (свечи, объемы и т.д.).
+- Детерминированный обработчик события/свечи.
+- Сериализуемое внутреннее состояние (если требуется сохранение между перезапусками).
+- Типы генерируемых торговых сигналов и намерений.
+- Задокументированные ограничения и профиль риска.
 
-## Lifecycle
-`draft -> validated -> running -> paused -> stopping -> stopped`
-An `error` state is available from any active state.
+## Жизненный цикл (Lifecycle)
+`draft` (черновик) $\to$ `validated` (проверена) $\to$ `running` (работает) $\to$ `paused` (пауза) $\to$ `stopping` (остановка) $\to$ `stopped` (остановлена).  
+Из любого активного состояния доступен переход в статус `error` (ошибка).
 
-## Separation of concerns
-Strategy produces an intent. The execution layer validates it against risk rules, converts it to a canonical order, and routes it to the selected simulator or (future) live adapter.
+## Разделение ответственности
+Стратегия генерирует исключительно **намерение (intent)**. Слой исполнения и риск-менеджмента проверяет его на соответствие лимитам риска, преобразует в канонический ордер и направляет в выбранный симулятор или (в будущем) реальный адаптер биржи.
 
-## Reproducibility
-Persist strategy ID/version, full parameter snapshot, market, interval, data range, execution-model version, fee/funding snapshot, and run timestamps with every backtest/paper session.
+## Воспроизводимость результатов (Reproducibility)
+Для каждой запущенной сессии бэктеста или демо-торговли сохраняется неизменяемый слепок: версия стратегии, точные значения параметров, рынок, таймфрейм, диапазон истории, версия модели исполнения, снимок комиссий/фандинга и временные метки запуска.
 
-## Safety
-- No direct network access from strategy code.
-- No direct access to exchange credentials.
-- Custom code must be isolated and resource-limited before being enabled.
-- Validate all strategy outputs before execution.
-- A strategy error must not bypass risk controls.
+## Безопасность
+- Стратегии не имеют прямого доступа к сети Интернет.
+- Стратегии не имеют доступа к учетным данным или API-ключам бирж.
+- Пользовательский код должен запускаться в изолированной песочнице с лимитами по памяти и процессору.
+- Все выходные сигналы алгоритма валидируются перед передачей на исполнение.
+- Сбой внутри стратегии ни при каких обстоятельствах не должен обходить проверки риск-менеджмента.

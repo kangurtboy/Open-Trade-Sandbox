@@ -1,106 +1,105 @@
 # Open Trade Sandbox
 
-**An automation-first, open-source trading and strategy research platform.**
+**Платформа с упором на автоматизацию (automation-first) для алгоритмической торговли и исследования стратегий с открытым исходным кодом.**
 
-Open Trade Sandbox is designed around algorithmic trading rather than manual order entry. A user selects a strategy or algorithm, configures its parameters and market, chooses backtest or demo mode, and starts it. The platform runs the strategy, manages simulated or connected-exchange orders, and visualizes decisions and results on the chart.
+Open Trade Sandbox спроектирован вокруг алгоритмической торговли, а не ручного выставления ордеров. Пользователь выбирает стратегию или алгоритм, настраивает параметры и рынок, выбирает режим исторического бэктестинга или демо-счета и запускает исполнение. Платформа выполняет стратегию, управляет смоделированными или биржевыми ордерами и наглядно визуализирует решения и результаты прямо на графике.
 
-The platform is also a sandbox for experimenting with, developing, modifying, and validating custom strategies.
+Платформа также выступает полноценной «песочницей» (sandbox) для экспериментов, разработки, тестирования и валидации собственных алгоритмов.
 
-> Status: Project foundation. The application has not yet been implemented. The first milestone is the terminal and market-data foundation; automated strategy execution, backtesting, and paper trading follow as staged milestones.
+> **Текущий статус:** Формирование фундамента проекта. Исходный код приложения ещё не реализован. Первый этап (Milestone 1) — создание базового терминала и слоя рыночных данных; запуск автоматических стратегий, бэктестинг и демо-торговля (paper trading) реализуются на следующих запланированных этапах.
 
-## Product identity
+## Идея и пользовательский сценарий
 
-The core workflow is:
+Базовый рабочий процесс платформы:
 
-1. Choose a market and trading pair.
-2. Choose a built-in strategy, preset, or custom strategy.
-3. Configure timeframe, parameters, capital, and risk limits.
-4. Run a historical backtest, demo/paper session, or (in a later separately approved phase) connected live session.
-5. Watch strategy decisions, entries, exits, orders, positions, fees, and performance visualized on the chart and in the activity panel.
+1. Выбор рынка и торговой пары.
+2. Выбор встроенной стратегии, готового пресета или собственного алгоритма.
+3. Настройка таймфрейма, параметров алгоритма, рабочего капитала и лимитов риска.
+4. Запуск бэктестинга на исторических данных, демо/paper-сессии в реальном времени или (на более позднем отдельно согласованном этапе) боевой сессии с подключением к бирже.
+5. Наблюдение за логикой стратегии: точки входа и выхода, ордера, открытые позиции, комиссии и финансовые результаты наглядно отображаются на графике и в панели активности.
 
-Manual buy/sell controls are not the primary product workflow. The chart is an analysis and strategy-visualization workspace, not merely a manual trading screen.
+Ручные кнопки покупки и продажи не являются основным пользовательским сценарием. График в платформе — это аналитическое пространство и рабочая область для визуализации работы стратегий, а не просто экран для ручных сделок.
 
-## Project principles
+## Принципы проекта
 
-- **Automation-first:** strategies and algorithms are the main way users interact with the market.
-- **One strategy lifecycle:** keep strategy logic consistent across backtest, paper, and future live modes.
-- **Execution realism:** fees, funding, slippage, precision, minimum order sizes, and order rules must be modeled explicitly.
-- **Visual explainability:** show why a strategy acted, where it entered/exited, and how results were produced.
-- **Sandbox by design:** users can experiment with presets and build/test their own algorithms.
-- **Lightweight core, expandable architecture.**
-- **Safety by default:** backtest and paper trading precede live execution.
-- **Provider independence:** exchange-specific behavior is isolated behind adapters.
-- **Local-first where practical:** preferences and research artifacts can be stored locally.
-- **AI is optional:** AI may help users research or author strategies later, but deterministic strategy execution must not depend on an AI model.
+- **Automation-first (автоматизация во главе угла):** стратегии и алгоритмы являются основным способом взаимодействия пользователя с рынком.
+- **Единый жизненный цикл стратегий:** логика алгоритма едина и неизменна для бэктестинга, демо-торговли и будущего боевого режима.
+- **Реализм исполнения:** явное моделирование биржевых комиссий (maker/taker), ставок финансирования (funding rate), проскальзывания (slippage), шага цены (tick size), минимального размера ордера и биржевых правил.
+- **Наглядная объяснимость решений:** график и журнал событий четко показывают, почему алгоритм совершил действие, где он открыл/закрыл сделку и как сформировался итоговый результат.
+- **Песочница для экспериментов:** пользователи могут свободно тестировать готовые пресеты, а также создавать и проверять собственные торговые алгоритмы.
+- **Легковесное ядро и расширяемая архитектура:** отказ от избыточной инфраструктуры на ранних этапах.
+- **Безопасность по умолчанию:** бэктестинг и демо-торговля всегда предшествуют реальной торговле.
+- **Независимость от провайдеров:** специфичная логика конкретных бирж изолирована в адаптерах.
+- **Локальное хранение данных (Local-first):** пользовательские настройки, вотчлисты и результаты исследований могут сохраняться локально в браузере.
+- **ИИ опционален:** ИИ может помогать в исследовании рынка или написании кода стратегий, но детерминированное исполнение торговых алгоритмов не должно зависеть от языковых моделей.
 
-## Planned product areas
+## Запланированные модули платформы
 
-- Terminal and interactive chart.
-- Strategy library and parameter editor.
-- Backtesting engine with chart replay/visualization.
-- Demo/paper account and simulated execution.
-- Strategy development and testing workspace.
-- Exchange connectivity and live algorithmic execution (later, separate approval).
-- Optional AI research/development assistant.
+- Терминал с интерактивным графиком.
+- Библиотека стратегий и редактор параметров.
+- Движок бэктестинга с визуальным воспроизведением сделок на графике (replay).
+- Демо/paper-счет и симулятор биржевого исполнения ордеров.
+- Лаборатория разработки и тестирования собственных стратегий.
+- Подключение к биржам и реальное алгоритмическое исполнение (будущий отдельный этап).
+- Опциональный ИИ-ассистент для помощи в исследованиях и разработке.
 
-## Proposed initial stack
+## Предлагаемый технологический стек
 
-- Frontend: React + TypeScript + Vite.
-- PWA: web app manifest and service worker.
-- Chart: TradingView Lightweight Charts (review current license/version before adoption).
-- Backend: Node.js + TypeScript, modular monolith.
-- API: REST first; WebSocket where live updates justify it.
-- Browser storage: LocalStorage for small preferences; IndexedDB for structured local data.
-- Tests: Vitest and Playwright, subject to scaffold decisions.
-- Git + GitHub.
+- **Фронтенд:** React + TypeScript + Vite.
+- **PWA:** манифест веб-приложения и Service Worker для автономной работы и установки.
+- **Графики:** TradingView Lightweight Charts (с проверкой актуальной лицензии Apache 2.0).
+- **Бэкенд:** Node.js + TypeScript, архитектура модульного монолита.
+- **API:** REST на первом этапе; WebSocket для обновлений в реальном времени там, где это необходимо.
+- **Хранилище в браузере:** `LocalStorage` для легковесных настроек; `IndexedDB` для структурированных данных и кэша свечей.
+- **Тестирование:** Vitest и Playwright.
+- **Контроль версий:** Git + GitHub.
 
-Fastify is the proposed Node.js HTTP framework, not yet an irreversible decision. Exact dependency versions are selected at implementation time and committed in the lockfile.
+В качестве HTTP-фреймворка для Node.js предлагается Fastify. Точные версии зависимостей фиксируются на этапе инициализации проектов в lock-файле.
 
-## First MVP direction
+## Фокус первого релиза (MVP v0.1)
 
-The first release establishes the terminal, chart, and market-data layer. It does not yet claim to deliver the full automation-first vision.
+Первый релиз закладывает основу терминала, интерактивного графика и слоя рыночных данных. Он еще не включает в себя полноценное автоматическое исполнение стратегий.
 
-MVP v0.1:
-- Responsive PWA terminal.
-- Market/pair and timeframe selection.
-- Candlestick chart, volume, chart settings and basic drawing/analysis tools.
-- Public market data through a Node.js provider adapter.
-- Data freshness, network, loading, and error states.
-- Local watchlist and chart preferences.
+Состав MVP v0.1:
+- Адаптивный терминал в виде PWA (десктопная и мобильная версии).
+- Выбор рынка, торговой пары и таймфрейма.
+- Свечной график (Candlestick), гистограмма объемов (Volume), настройки отображения и базовые инструменты разметки.
+- Получение публичных рыночных данных через адаптер Node.js бэкенда.
+- Обработка состояний свежести данных, сети, загрузки, офлайн-режима и ошибок.
+- Локальный список наблюдения (вотчлист) и сохранение параметров графика.
 
-Next milestones add strategy library, backtesting, and paper trading. No real order execution or exchange credentials are included in v0.1.
+Следующие этапы добавят библиотеку стратегий, бэктестинг и виртуальную торговлю. В версии v0.1 реальное исполнение ордеров и ввод биржевых ключей не поддерживаются.
 
-## Repository map
+## Структура репозитория
 
 ```text
 open-trade-sandbox/
 ├── apps/
-│   ├── web/
-│   └── server/
+│   ├── web/                 # PWA интерфейс (React + Vite + Lightweight Charts)
+│   └── server/              # Бэкенд (Node.js + Fastify)
 ├── packages/
-│   └── shared/              # Add only when real shared code is needed
+│   └── shared/              # Общие типы и контракты (добавляются при реальной необходимости)
 ├── docs/
-│   ├── PROJECT_VISION.md
-│   ├── REQUIREMENTS.md
-│   ├── ARCHITECTURE.md
-│   ├── ROADMAP.md
-│   ├── CURRENT_STATE.md
-│   ├── PROGRESS.md
-│   ├── TODO.md
-│   ├── DECISIONS.md
-│   ├── CHANGELOG.md
-│   ├── SECURITY.md
-│   ├── modules/
-│   ├── development/
-│   └── ai/
-├── .github/
+│   ├── PROJECT_VISION.md    # Видение продукта и цели
+│   ├── REQUIREMENTS.md      # Функциональные и нефункциональные требования
+│   ├── ARCHITECTURE.md      # Архитектура и границы модулей
+│   ├── ROADMAP.md           # Дорожная карта разработки
+│   ├── CURRENT_STATE.md     # Текущий статус проекта
+│   ├── PROGRESS.md          # Журнал прогресса
+│   ├── TODO.md              # Список задач
+│   ├── DECISIONS.md         # Архитектурные решения (ADR)
+│   ├── CHANGELOG.md         # История изменений
+│   ├── SECURITY.md          # Базовые правила безопасности
+│   ├── modules/             # Спецификации модулей (терминал, движок стратегий, бэктест)
+│   ├── development/         # Руководство по разработке и тестированию
+│   └── ai/                  # Инструкции для ИИ-ассистентов
 ├── CONTRIBUTING.md
 ├── LICENSE
 └── README.md
 ```
 
-This is a target structure, not a requirement to create empty modules prematurely.
+Это целевая структура; пустые модули и папки не создаются заранее до начала работы над соответствующим этапом.
 
-## Scope disclaimer
+## Отказ от ответственности
 
-Open Trade Sandbox is independent and is not affiliated with any exchange or TradingView. Backtests and paper trading are simulations; they cannot guarantee identical real-world fills or profitability. Market data may be delayed, incomplete, rate-limited, or unavailable. The software is for research and education, not financial advice.
+Open Trade Sandbox — независимый проект с открытым исходным кодом, не связанный с какими-либо биржами или компанией TradingView. Исторический бэктестинг и демо-торговля являются симуляцией и не гарантируют аналогичного исполнения или прибыльности на реальном рынке. Рыночные данные могут быть неполными, задерживаться или временно быть недоступными из-за лимитов провайдеров. Платформа создается исключительно для исследований и обучения и не является финансовой рекомендацией.

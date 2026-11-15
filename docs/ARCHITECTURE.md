@@ -1,36 +1,36 @@
-# Architecture
+# Архитектура системы (Architecture)
 
-## 1. Architectural style
+## 1. Архитектурный стиль
 
-Use a modular monolith: one PWA frontend and one Node.js backend, with explicit internal domain modules. Do not start with microservices, a database cluster, or orchestration.
+В качестве основы выбран **модульный монолит**: одно PWA-приложение на фронтенде и один бэкенд на Node.js с явными внутренними доменными границами. Проект сознательно не начинается с микросервисов, оркестраторов или кластеров баз данных.
 
-The architecture must support a later algorithmic execution lifecycle without forcing the MVP to implement all of it immediately.
+Архитектура изначально спроектирована так, чтобы в дальнейшем плавно включить весь жизненный цикл алгоритмической торговли, не требуя реализации всех модулей сразу на этапе MVP.
 
-## 2. High-level architecture
+## 2. Общая схема архитектуры
 
 ```text
-PWA / Browser
-  ├── Terminal UI and chart
-  ├── Strategy Library / Strategy Lab (later)
-  ├── Backtest UI (later)
-  ├── Demo Account UI (later)
-  └── Local preferences / bounded cache
-           |
-           | REST / WebSocket
-           v
-Node.js Backend (modular monolith)
-  ├── Market Data Service
-  │    └── Provider Adapters
-  ├── Strategy Catalog and Validation (later)
-  ├── Strategy Runtime / Scheduler (later)
-  ├── Backtest Engine (later)
-  ├── Paper Execution Simulator (later)
-  ├── Risk Manager (later; mandatory before live)
-  ├── Exchange Execution Adapters (future live phase)
-  └── Audit / Event History
+PWA / Браузер
+  ├── UI Терминала и графики (TradingView Lightweight Charts)
+  ├── Библиотека и Лаборатория стратегий (следующий этап)
+  ├── Интерфейс бэктестинга (следующий этап)
+  ├── Интерфейс демо-счета (следующий этап)
+  └── Локальные настройки / кэш (LocalStorage / IndexedDB)
+           │
+           │ REST / WebSocket
+           ▼
+Бэкенд на Node.js (модульный монолит)
+  ├── Сервис рыночных данных (Market Data Service)
+  │    └── Адаптеры биржевых провайдеров (Binance и др.)
+  ├── Каталог и валидация стратегий (следующий этап)
+  ├── Рантайм / Планировщик стратегий (следующий этап)
+  ├── Движок бэктестинга (следующий этап)
+  ├── Симулятор исполнения ордеров для Demo/Paper (следующий этап)
+  ├── Менеджер рисков (Risk Manager — обязателен до боевого режима)
+  ├── Адаптеры биржевого исполнения (будущий боевой режим)
+  └── Журнал аудита и событий (Audit / Event History)
 ```
 
-## 3. Target repository structure
+## 3. Целевая структура модулей
 
 ```text
 apps/
@@ -38,11 +38,11 @@ apps/
     src/
       app/
       features/
-        terminal/
-        watchlist/
-        strategies/          # Add in strategy milestone
-        backtesting/         # Add in backtest milestone
-        paper-trading/       # Add in paper milestone
+        terminal/            # Терминал и графики (MVP)
+        watchlist/           # Вотчлист (MVP)
+        strategies/          # Добавляется на этапе библиотеки стратегий
+        backtesting/         # Добавляется на этапе бэктеста
+        paper-trading/       # Добавляется на этапе виртуального счета
       components/
       services/api/
       storage/
@@ -51,147 +51,117 @@ apps/
     src/
       app/
       modules/
-        market-data/
-        strategy-catalog/    # Later
-        strategy-runtime/    # Later
-        backtesting/         # Later
-        paper-execution/     # Later
-        risk/                # Later
-        audit/               # Later
+        market-data/         # Поставка и нормализация данных (MVP)
+        strategy-catalog/    # Каталог стратегий (позже)
+        strategy-runtime/    # Исполнение стратегий (позже)
+        backtesting/         # Движок бэктеста (позже)
+        paper-execution/     # Симулятор ордеров (позже)
+        risk/                # Проверки рисков (позже)
+        audit/               # Журнал событий (позже)
       providers/
-        market-data/
-        execution/           # Future live phase
+        market-data/         # Адаптеры бирж (Binance и др.)
+        execution/           # Будущие торговые адаптеры
       shared/
       config/
 packages/
-  shared/                     # Only when real shared contracts justify it
+  shared/                    # Добавляется только при возникновении общих контрактов
 docs/
 ```
 
-Do not create empty future modules in the first scaffold. Introduce them when the relevant milestone begins.
+*Важное правило:* пустые заглушки для будущих этапов заранее не создаются. Модули внедряются по мере наступления соответствующего этапа по дорожной карте.
 
-## 4. Core domain boundaries
+## 4. Границы основных доменов
 
-### Market Data
-Fetches, validates, normalizes, caches, and distributes public candles, ticker data, symbol metadata, and market rules.
+### Рыночные данные (Market Data)
+Получение, валидация, нормализация, кэширование и раздача публичных свечей (OHLCV), тикеров, информации о торговых парах и биржевых правил.
 
-### Strategy
-A deterministic algorithm that consumes normalized market events/candles and its validated configuration, then emits strategy intents/signals. It must not directly call an exchange API.
+### Стратегия (Strategy)
+Детерминированный программный модуль, который принимает поток нормализованных рыночных событий/свечей и текущую конфигурацию, а на выходе формирует **намерения (intents / signals)**. Стратегия ни при каких обстоятельствах не вызывает биржевые API напрямую.
 
-### Execution
-Converts strategy intents into canonical order requests, applies risk checks, tracks order lifecycle, and delegates to an execution adapter. Backtest and paper use simulation adapters; future live mode uses a protected exchange adapter.
+### Исполнение (Execution)
+Преобразует намерения стратегии в канонические запросы ордеров, применяет фильтры риск-менеджмента, ведет учет жизненного цикла ордера и передает его в адаптер исполнения. В бэктесте и демо-торговле используются адаптеры-симуляторы, а в будущем боевом режиме — защищенный биржевой адаптер.
 
-### Backtesting
-Feeds historical market events to the same strategy interface and a deterministic simulation execution model. It records trades, fees, funding, equity, drawdown, and event markers.
+### Бэктестинг (Backtesting)
+Передает исторические рыночные события в ту же самую стратегию и детерминированную модель симуляции исполнения. Фиксирует сделки, комиссии, фандинг, график эквити, просадку и визуальные метки событий.
 
-### Paper Account
-Uses live market data with a virtual account and simulated execution. It shares strategy contracts, canonical order types, fee/rule configuration, and risk checks with the backtest path where appropriate.
+### Демо-счет (Paper Account)
+Работает на потоке данных реального времени с виртуальным балансом. Использует те же контракты стратегий, канонические типы ордеров и проверки риска, что и бэктестинг.
 
-### Risk
-Validates maximum position size, exposure, order size, loss limits, and strategy-level constraints. Risk controls are mandatory before any future live trading.
+### Риск-менеджмент (Risk Manager)
+Контролирует максимальный размер позиции, допустимое плечо, лимиты потерь на день/сессию и ограничения по инструментам. Строго обязателен перед любыми реальными торгами.
 
-## 5. Strategy engine contract (conceptual)
+## 5. Контракт движка стратегий (концептуальный)
 
-A strategy should be a deterministic module with:
-- stable strategy ID and version;
-- validated parameter schema and defaults;
-- declared market/timeframe/data requirements;
-- initialization with a configuration snapshot;
-- event/candle input;
-- emitted signals/intents;
-- serializable state where required;
-- explicit lifecycle and error handling.
+Каждая стратегия представляет собой детерминированный модуль, содержащий:
+- Уникальный идентификатор (ID) и семантическую версию.
+- Схему валидации параметров и значения по умолчанию.
+- Декларацию требуемых данных и поддерживаемых таймфреймов.
+- Инициализацию со слепком параметров.
+- Обработчик входящих событий / свечей.
+- Генерацию сигналов (намерений).
+- Сериализуемое состояние для возможности сохранения/восстановления.
+- Явную обработку ошибок жизненного цикла.
 
-Strategies must not directly submit exchange orders. They emit intents; the execution/risk layer decides whether and how an order is simulated or, in a future phase, routed.
+## 6. Единая архитектура режимов (Unified Mode Architecture)
 
-## 6. Unified mode architecture
+Режимы бэктеста, демо-торговли и будущего боевого рынка разделяют общие элементы:
+- Одинаковый интерфейс и версионирование стратегий.
+- Канонические модели ордеров, позиций и состояния аккаунта.
+- Правила валидации рисков.
+- Модель метаданных комиссий, фандинга и биржевых ограничений.
+- Общий словарь событий и формат журнала аудита.
 
-Backtest, paper, and future live mode should share:
-- strategy interface and strategy versions;
-- canonical order/position/account models;
-- risk validation rules;
-- fee/funding/rule metadata model;
-- event vocabulary and audit format.
+Различия заключаются исключительно в источнике рыночных данных и типе адаптера исполнения:
+- **Бэктест:** исторические свечи + симулятор исполнения без задержек.
+- **Демо (Paper):** живой поток данных + симулятор исполнения с виртуальным балансом.
+- **Боевой (Live):** поток данных биржи + реальный биржевой адаптер с приватными ключами (будущий этап).
 
-They differ in market-data source and execution adapter:
-- Backtest: historical data + deterministic simulated fills.
-- Paper: current market data + virtual account + simulated fills.
-- Live: exchange data/account + real exchange execution adapter (future only).
+## 7. Модель реалистичного исполнения
 
-This shared design reduces logic drift but does not make simulated fills identical to live fills.
+Модель исполнения явно учитывает:
+- Комиссии мейкера и тейкера (maker/taker fees).
+- Ставку финансирования (funding rate) и интервалы расчета для бессрочных фьючерсов.
+- Спред между лучшей покупкой и продажей и настраиваемое проскальзывание (slippage).
+- Шаг цены (tick size), шаг объема (lot size), точность знаков и минимальную стоимость ордера.
+- Правила исполнения (например, Reduce-Only).
 
-## 7. Execution realism and fee model
+Каждая сессия бэктеста или демо-торговли сохраняет полный снимок параметров исполнения и временную метку метаданных для обеспечения 100% воспроизводимости результатов.
 
-The execution model must be explicit and versioned. Depending on market/product:
-- maker/taker trading fees;
-- funding rate and funding interval for perpetual derivatives;
-- spread and configurable slippage;
-- tick size, lot size, quantity precision, and minimum order value;
-- order type constraints and reduce-only behavior where relevant;
-- partial-fill assumptions and latency assumptions.
+## 8. Модель визуализации событий на графике
 
-Fee/funding sources:
-1. Prefer exchange-provided public fee/funding metadata where available.
-2. If account-specific fee tiers are needed, those are future authenticated data and must be handled securely.
-3. If data is unavailable, allow explicit user configuration and label it as an assumption.
+На графике отображается единый поток событий:
+- Сигнал стратегии.
+- Выставление заявки.
+- Принятие или отклонение заявки биржей.
+- Исполнение ордера (полное или частичное).
+- Открытие, модификация или закрытие позиции.
+- Срабатывание Stop-Loss или Take-Profit.
+- Выставление или исполнение уровней сетки (Grid).
+- Списание комиссии или начисление фандинга.
+- Перевод стратегии в режим паузы, остановки или ошибка.
 
-Every backtest and paper session stores a snapshot of relevant parameters and metadata timestamps so results can be reproduced.
+## 9. Дизайн API
 
-**Important:** Demo cannot perfectly reproduce real fills. Live liquidity, latency, spread changes, queue priority, partial fills, market impact, outages, and account-specific fee tiers can differ. The UI must communicate this honestly.
+Базовый состав эндпоинтов в MVP v0.1:
+- `GET /api/v1/health` — проверка работоспособности сервера.
+- `GET /api/v1/markets` — список поддерживаемых бирж/рынков.
+- `GET /api/v1/symbols` — список доступных торговых инструментов и их параметров.
+- `GET /api/v1/candles` — получение исторических свечей (OHLCV).
 
-## 8. Visual event model
+Эндпоинты для управления стратегиями, бэктестами и виртуальными счетами будут добавлены на соответствующих этапах. Эндпоинты реальной торговли в MVP отсутствуют.
 
-The chart should eventually render a common event stream:
-- strategy signal;
-- order submitted;
-- order accepted/rejected;
-- partial fill/fill;
-- position opened/changed/closed;
-- stop-loss/take-profit event;
-- grid level created/filled;
-- fee/funding charge;
-- strategy paused/stopped/error.
+## 10. Управление состоянием и хранение данных
 
-Backtest playback and paper-session history should use the same event vocabulary where possible.
+**В MVP v0.1:**
+- `LocalStorage`: выбранная тема оформления, сохраненные настройки графика, последняя активная торговая пара и таймфрейм.
+- `IndexedDB`: ограниченный по размеру кэш исторических свечей и список отслеживания (вотчлист).
+- База данных SQL/NoSQL в v0.1 не требуется.
 
-## 9. API design
+**На следующих этапах:**
+- База данных будет выбрана и подключена только тогда, когда возникнет реальная необходимость в длительном хранении версий стратегий, тяжелых отчетов бэктестов и надежного журнала проводок демо-аккаунта.
 
-Initial v0.1:
-- `GET /api/v1/health`
-- `GET /api/v1/markets`
-- `GET /api/v1/symbols`
-- `GET /api/v1/candles`
+## 11. Ограничения PWA и фоновое исполнение
 
-Later APIs (not implemented in v0.1) may include:
-- strategy catalog/config validation;
-- backtest create/status/result/events;
-- paper account/session/strategy lifecycle;
-- risk and audit history.
-
-No live order endpoints in MVP.
-
-## 10. State and persistence
-
-MVP:
-- LocalStorage: theme, chart preferences, selected symbol/timeframe.
-- IndexedDB: bounded candle cache and watchlist if structured persistence is needed.
-- No SQL database required.
-
-Later:
-- Persist strategy definitions/config versions and backtest reports.
-- Persist paper account ledger/events reliably.
-- Choose a database only when durability, concurrent sessions, or server-side execution require it. Do not decide prematurely.
-
-## 11. PWA and background execution
-
-A PWA cannot guarantee strategy execution after its browser process is closed or suspended. Therefore:
-- MVP is a chart/market-data client.
-- Future persistent paper/live strategy runtime must run in a server-side or dedicated local agent process.
-- Never imply that a browser tab is a reliable always-on trading engine.
-
-## 12. Security boundaries
-
-- No API secrets in frontend.
-- Future exchange credentials are stored only in a protected backend/agent secret store.
-- Strategy code must be sandboxed; arbitrary user code must not execute inside the main API process.
-- Live execution requires separate threat modeling, least-privilege API keys, explicit consent, limits, audit, and kill switch.
+Браузерное PWA-приложение не может гарантировать непрерывное выполнение торговых стратегий при закрытии вкладки или блокировке экрана операционной системой. Поэтому:
+- В MVP v0.1 PWA используется исключительно как терминал отображения и работы с рыночными данными.
+- В будущем непрерывный рантайм для виртуальной и реальной торговли будет работать на стороне сервера или отдельного локального сервиса/агента.

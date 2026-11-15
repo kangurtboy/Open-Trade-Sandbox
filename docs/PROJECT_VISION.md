@@ -1,68 +1,68 @@
-# Project Vision
+# Видение проекта (Project Vision)
 
-## Product identity
+## Суть и позиционирование продукта
 
-Open Trade Sandbox is an **automation-first algorithmic trading terminal and strategy laboratory**. It is not primarily a manual trading terminal with buy/sell buttons. The central user action is selecting, configuring, testing, and running an algorithm.
+Open Trade Sandbox — это **платформа для алгоритмической торговли и лаборатория стратегий с упором на автоматизацию (automation-first)**. Это не терминал для классической ручной торговли с кнопками покупки и продажи. Главное действие пользователя здесь — выбор, параметризация, тестирование и запуск торговых алгоритмов.
 
-## Core experience
+## Ключевой пользовательский опыт
 
-A user chooses:
-- market and trading pair;
-- strategy or algorithm (built-in preset or custom);
-- timeframe and strategy parameters;
-- capital, risk limits, and execution assumptions;
-- operating mode: backtest, demo/paper, or future live mode.
+Пользователь определяет:
+- рынок и торговую пару;
+- стратегию или алгоритм (встроенный шаблон, готовый пресет или собственный код);
+- рабочий таймфрейм и параметры логики стратегии;
+- начальный депозит, ограничения по рискам и параметры симуляции исполнения;
+- режим работы: бэктестинг на истории, демо-торговля (paper trading) в реальном времени или будущий боевой режим.
 
-The platform then executes the strategy lifecycle automatically, displays its decisions and simulated/real orders, and visualizes entries, exits, positions, grid levels, and performance on the chart.
+После этого платформа автоматически управляет жизненным циклом стратегии, регистрирует принятые ею решения и смоделированные/реальные ордера, а также визуализирует точки входа, выхода, текущие позиции, сетки ордеров и показатели доходности прямо на графике.
 
-## Vision
+## Общее видение
 
-Create a flexible sandbox where users can:
-- use popular built-in algorithms without writing code;
-- adjust presets and test parameter combinations;
-- create, modify, and validate their own strategies;
-- backtest strategies over selected historical ranges;
-- run strategies on a demo account;
-- later connect real exchange accounts and run approved algorithms;
-- understand every action through chart overlays, event history, and performance metrics.
+Создать гибкую песочницу, в которой пользователи могут:
+- использовать популярные готовые алгоритмы без необходимости писать программный код;
+- тонко настраивать пресеты и исследовать различные комбинации параметров;
+- создавать, редактировать и валидировать собственные уникальные стратегии;
+- тестировать стратегии на глубоких исторических интервалах с учетом реалистичных условий;
+- запускать алгоритмы на виртуальном демо-счете в условиях реального рынка;
+- в будущем — подключать реальные биржевые аккаунты для исполнения одобренных алгоритмов;
+- понимать логику каждого действия алгоритма благодаря отметкам на графике, журналу событий и метрикам эффективности.
 
-## Product principles
+## Принципы продукта
 
-1. **Automation-first:** strategy configuration and execution are the primary workflow.
-2. **One strategy definition:** the same strategy logic should be reusable across backtest and paper modes, and designed for future live mode.
-3. **Execution-model parity:** fees, funding, precision, minimum sizes, order behavior, and risk rules should be shared/configured consistently across modes.
-4. **Honest simulation:** never claim paper fills are identical to live fills. Real liquidity, latency, queue position, partial fills, and market impact can differ.
-5. **Visual explainability:** every strategy signal and simulated order should be inspectable on the chart and in an event log.
-6. **Sandbox freedom:** support presets and user-created algorithms with clear validation and isolation.
-7. **Lightweight core, expandable architecture:** avoid premature infrastructure.
-8. **Safety by default:** backtest and paper before live execution; risk limits are mandatory in any future live mode.
-9. **Provider independence:** isolate exchange-specific APIs and market rules.
-10. **AI is optional:** AI may assist strategy research or authoring, but execution must be deterministic, testable, and independent of an AI provider.
+1. **Automation-first (автоматизация в основе):** конфигурация и запуск стратегий являются центральным процессом взаимодействия.
+2. **Единое определение стратегии:** один и тот же программный код стратегии должен без изменений работать в бэктестинге, демо-режиме и будущем боевом режиме.
+3. **Паритет моделей исполнения:** учет комиссий, фандинга, точности шага цены/лота, минимальных объемов и правил риска должен быть единообразным во всех режимах.
+4. **Честная симуляция:** никогда не заявлять, что результаты виртуальной торговли абсолютно идентичны реальным торгам. Реальная ликвидность, задержки сети (latency), позиция в биржевом стакане, частичные исполнения и влияние собственных ордеров на рынок могут существенно отличаться.
+5. **Визуальная объяснимость:** каждый сигнал стратегии и каждый исполненный ордер должны быть наглядно видны на графике и зафиксированы в журнале событий.
+6. **Свобода песочницы:** поддержка как готовых шаблонов, так и пользовательских алгоритмов с обязательной валидацией и изолированным исполнением.
+7. **Легковесное ядро и модульность:** постепенное развитие архитектуры без преждевременного усложнения инфраструктуры.
+8. **Безопасность по умолчанию:** обязательное прохождение этапов бэктестинга и виртуальной торговли перед допуском к реальному рынку; жесткие лимиты риска обязательны для боевого режима.
+9. **Независимость от провайдеров:** полная изоляция API и специфичных правил отдельных бирж внутри слоя адаптеров.
+10. **ИИ как ассистент, а не торговый робот:** нейросети могут помогать в формулировании идей или написании стратегий, но само исполнение должно оставаться строго детерминированным, тестируемым и независимым от внешних LLM-провайдеров.
 
-## Main product areas
+## Основные функциональные области
 
-- **Terminal:** interactive chart, market selection, indicators, drawing tools, layouts, visual settings.
-- **Strategy Library:** built-in algorithms, presets, descriptions, parameters, supported markets/modes.
-- **Strategy Lab:** create, edit, validate, version, and test custom strategies.
-- **Backtesting:** select historical range, starting capital, fees, funding, slippage, and run simulation with chart playback and metrics.
-- **Demo/Paper Trading:** run algorithms against live market data using virtual balance and exchange-like rules.
-- **Exchange Connections:** future authenticated account connection and real execution.
-- **AI Assistant:** optional research and strategy-development support.
+- **Терминал:** интерактивный график, выбор рынков, индикаторы, инструменты разметки, мульти-панели и визуальные настройки.
+- **Библиотека стратегий:** каталог встроенных алгоритмов, пресеты, описания логики, параметры и поддерживаемые рынки.
+- **Лаборатория стратегий (Strategy Lab):** редактор для создания, модификации, валидации, версионирования и тестирования собственных стратегий.
+- **Бэктестинг:** выбор исторического периода, стартового капитала, комиссий, ставок финансирования, проскальзывания и запуск симуляции с пошаговым воспроизведением на графике и отчетами.
+- **Демо-торговля (Paper Trading):** исполнение алгоритмов на потоке рыночных данных в реальном времени с виртуальным балансом и симуляцией правил биржи.
+- **Биржевые подключения:** будущий модуль для безопасного подключения реальных аккаунтов и исполнения сделок.
+- **ИИ-ассистент:** опциональный помощник для исследования рынка и проектирования стратегий.
 
-## Backtest / demo / live parity
+## Паритет между бэктестом, демо и реальным рынком
 
-The goal is to use the same strategy engine, canonical order model, risk checks, and configurable market rules across modes. Backtest and demo should use the same fee schedule and funding assumptions as the selected exchange/product where data is available.
+Платформа стремится использовать общий движок исполнения стратегий, единые контракты ордеров, одинаковые проверки рисков и конфигурируемые биржевые правила во всех режимах. Бэктестинг и демо-торговля должны опираться на актуальные структуры комиссий и правила фандинга выбранной биржи, если такие данные публично доступны.
 
-However, exact equivalence with a real account is impossible to guarantee: live execution is affected by latency, liquidity, spread, order-book queue position, partial fills, market impact, exchange outages, and changing fees/funding. The platform must show which assumptions are simulated and which values are fetched from the exchange.
+При этом идеальная эквивалентность симуляции реальному рынку невозможна: на живом рынке присутствуют сетевые задержки, динамический спред, очередь заявок в стакане, проскальзывания при недостатке ликвидности и технические сбои бирж. Платформа обязана открыто показывать пользователю, какие параметры рассчитаны по модели симуляции, а какие взяты напрямую с биржи.
 
-## Non-goals for the first release
+## Что НЕ входит в рамки первого релиза
 
-- Manual order entry as the main workflow.
-- Real order execution, withdrawals, or authenticated account access.
-- AI-controlled autonomous live trading.
-- Guaranteed profitability or guaranteed match between simulated and real fills.
-- Multi-user cloud accounts, social feeds, or a paid signals marketplace.
+- Ручная торговля как основной сценарий интерфейса.
+- Реальное исполнение ордеров на биржах, управление API-ключами с правами на торговлю или вывод средств.
+- Полностью автономная торговля под управлением нейросетей.
+- Обещания или гарантии доходности.
+- Мультипользовательская облачная система, социальные ленты или платные витрины торговых сигналов.
 
-## Success criteria
+## Критерии долгосрочного успеха
 
-The long-term product succeeds when a user can select a documented strategy, configure it, backtest it over a chosen range, inspect its actions visually, run it on a demo account with exchange-specific fee/rule settings, and later move it to a connected real account only through explicit, protected steps.
+Продукт достигнет своей цели, когда любой пользователь сможет выбрать задокументированную стратегию, настроить её параметры, протестировать на исторических данных, наглядно проанализировать каждое действие на графике, запустить на демо-счете в реальном времени с точным учетом биржевых комиссий и, при желании, перевести алгоритм на реальный биржевой аккаунт через защищенную процедуру подтверждения.

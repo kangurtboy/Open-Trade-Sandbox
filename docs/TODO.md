@@ -1,48 +1,47 @@
-# TODO
+# Список задач (TODO)
 
-## Immediate
-- [ ] Create GitHub repository.
-- [ ] Select first public market-data provider and verify API terms/limits.
-- [ ] Select package manager and Node.js LTS version at scaffold time.
-- [ ] Confirm chart library license and version.
-- [ ] Complete MIT copyright details.
+## Ближайшие шаги (Immediate)
+- [x] Создать и настроить удаленный репозиторий на GitHub.
+- [ ] Заполнить авторские реквизиты в лицензии MIT.
+- [ ] Окончательно зафиксировать первого публичного поставщика рыночных данных (Binance).
+- [ ] Выбрать схему управления зависимостями (npm workspaces).
+- [ ] Подтвердить версию библиотеки графиков Lightweight Charts (Apache 2.0).
 
-## Terminal Foundation v0.1
-- [ ] PWA shell and responsive desktop/mobile layouts.
-- [ ] Node API health/markets/symbols/candles endpoints.
-- [ ] One market-data provider adapter.
-- [ ] OHLCV normalization and validation.
-- [ ] Pair/timeframe selector.
-- [ ] Candlestick chart and volume.
-- [ ] Chart colors/theme/grid/scale/fullscreen.
-- [ ] Watchlist and preferences.
-- [ ] Basic drawing interactions, staged by effort.
-- [ ] Loading/offline/stale/error states.
-- [ ] Tests, CI, documentation, acceptance review.
+## Этап 1: Фундамент Терминала (Terminal Foundation v0.1)
+- [ ] Оболочка PWA и адаптивная верстка (десктоп / мобайл).
+- [ ] Node.js API: базовые эндпоинты здоровья (`/health`), рынков (`/markets`), пар (`/symbols`) и свечей (`/candles`).
+- [ ] Адаптер для получения публичных рыночных данных выбранной биржи.
+- [ ] Модуль нормализации и валидации свечей OHLCV.
+- [ ] Компонент выбора торговой пары и переключатель таймфреймов.
+- [ ] Отрисовка японских свечей и гистограммы объемов.
+- [ ] Настройки графика: цвета, тема, сетка, шкалы, полноэкранный режим.
+- [ ] Список избранного (вотчлист) и локальное сохранение параметров пользователя.
+- [ ] Базовые инструменты разметки графика (поэтапно).
+- [ ] Обработка состояний загрузки, потери сети (offline), устаревших данных и ошибок API.
+- [ ] Unit- и интеграционные тесты, CI, документация по запуску и приемка релиза v0.1.
 
-## Strategy milestone
-- [ ] Define strategy interface and parameter schema.
-- [ ] Implement documented built-in strategies.
-- [ ] Add preset management and strategy validation.
-- [ ] Add strategy lifecycle controls and event markers.
+## Этап 2: Библиотека стратегий (Strategy milestone)
+- [ ] Определение общего интерфейса стратегий и схемы валидации параметров.
+- [ ] Реализация базовых встроенных алгоритмов (EMA crossover, RSI, MACD, Grid).
+- [ ] Механизм управления готовыми пресетами и валидация конфигурации.
+- [ ] Интерфейс управления жизненным циклом и отображение меток событий на графике.
 
-## Backtesting milestone
-- [ ] Historical data and gap handling.
-- [ ] Deterministic simulation engine with no look-ahead bias.
-- [ ] Fee/funding/slippage/precision model.
-- [ ] Trade list, equity curve, drawdown and chart playback.
-- [ ] Reproducible run snapshots.
+## Этап 3: Движок бэктестинга (Backtesting milestone)
+- [ ] Загрузка исторических данных и обнаружение разрывов/пропусков (gaps).
+- [ ] Детерминированная симуляция без заглядывания в будущее (no look-ahead bias).
+- [ ] Модель комиссий мейкер/тейкер, фандинга, проскальзывания и точности шагов цены/лота.
+- [ ] Отчетность: список сделок, кривая эквити, максимальная просадка и плеер воспроизведения на графике.
+- [ ] Воспроизводимые снимки (snapshots) прогона бэктеста.
 
-## Paper trading milestone
-- [ ] Virtual account ledger and positions.
-- [ ] Simulated order lifecycle.
-- [ ] Strategy runtime on live market data.
-- [ ] Shared strategy and risk contracts with backtesting.
-- [ ] Exchange rule/fee/funding snapshots.
-- [ ] Clear paper/live distinction.
+## Этап 4: Демо-счет и виртуальная торговля (Paper trading milestone)
+- [ ] Виртуальный баланс, журнал проводок, позиции и открытые ордера.
+- [ ] Симуляция жизненного цикла ордера на потоке данных реального времени.
+- [ ] Запуск стратегий на живых данных с едиными контрактами логики и рисков.
+- [ ] Снимки правил, комиссий и ставок финансирования биржи.
+- [ ] Четкая визуальная изоляция демо-режима от реального счета.
 
-## Later
-- [ ] Strategy development sandbox.
-- [ ] Advanced charting, indicators, layouts and alerts.
-- [ ] Optional AI research assistant.
-- [ ] Separately approved secure live execution architecture.
+## Будущие этапы (Later)
+- [ ] Изолированная песочница для разработки пользовательских стратегий (Strategy Lab).
+- [ ] Продвинутые графические инструменты, мульти-экраны и система оповещений (алерты).
+- [ ] Опциональный ИИ-ассистент для помощи в анализе и кодинге стратегий.
+- [ ] Отдельно утверждаемая защищенная архитектура для подключения к реальным биржам.

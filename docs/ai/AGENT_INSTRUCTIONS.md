@@ -1,52 +1,53 @@
-# Instructions for AI Coding Agents
+# Инструкции для ИИ-ассистентов разработки (Agent Instructions)
 
-You are contributing to Open Trade Sandbox, an automation-first algorithmic trading terminal and strategy sandbox.
+Вы работаете над проектом **Open Trade Sandbox** — терминалом для алгоритмической торговли и песочницей стратегий с упором на автоматизацию (automation-first).
 
-## 1. Read first
-Read `README.md`, `docs/CURRENT_STATE.md`, `docs/PROJECT_VISION.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, and `docs/TODO.md` before changing code.
+## 1. Обязательно к прочтению перед началом работы
+Перед внесением любых изменений в код внимательно изучите:
+`README.md`, `docs/CURRENT_STATE.md`, `docs/PROJECT_VISION.md`, `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md` и `docs/TODO.md`.
 
-## 2. Product principles
-- This is strategy-first, not manual-order-first.
-- The core workflow is configure -> validate -> backtest/demo -> inspect -> iterate.
-- The chart is both an analysis workspace and a visual explanation surface for strategy actions.
-- Backtest and paper should share strategy contracts and canonical order/risk models.
-- Never claim paper fills are identical to real fills.
-- AI is optional and must not be required in the deterministic execution path.
+## 2. Принципы продукта
+- Стратегии во главе угла, а не ручные заявки.
+- Базовый цикл: настройка $\to$ валидация $\to$ бэктест/демо $\to$ анализ $\to$ итерация.
+- График является рабочей областью анализа и визуальным инструментом объяснения действий стратегий.
+- Бэктестинг и демо-торговля обязаны использовать единые контракты стратегий, общую каноническую модель ордеров и правил риска.
+- Никогда не утверждайте, что результаты демо-торговли будут идентичны реальным сделкам.
+- ИИ опционален и не должен присутствовать в детерминированном контуре исполнения алгоритмов.
 
-## 3. Scope discipline
-- Implement only the requested milestone/task.
-- Do not build all future modules during the terminal foundation.
-- No live order execution, API-key entry, withdrawals, or autonomous live trading in MVP.
-- Do not add databases, microservices, Docker, Python, Rust, or extra frameworks without demonstrated need and approval.
-- Do not introduce arbitrary custom-code execution without a sandbox/security design.
+## 3. Дисциплина границ проекта (Scope discipline)
+- Реализуйте строго запрошенную задачу текущего этапа.
+- Не создавайте пустые заглушки для будущих модулей во время разработки фундамента терминала.
+- Никакой реальной торговли, ввода API-ключей, вывода средств или автономных боевых ботов в MVP.
+- Не добавляйте базы данных, микросервисы, Docker, Python, Rust или лишние фреймворки без подтвержденной необходимости и явного согласования.
+- Не внедряйте выполнение произвольного пользовательского кода без изолированной песочницы и аудита безопасности.
 
-## 4. Engineering rules
-- TypeScript strict mode.
-- Keep exchange-specific behavior in adapters.
-- Strategies emit intents; they never call exchange APIs directly.
-- Execution and risk layers validate all intents.
-- Keep domain logic deterministic and independently testable.
-- Version strategy definitions and execution-model assumptions.
-- Record fees, funding, precision, minimum order constraints, and slippage assumptions.
-- Add tests for calculations and boundary conditions.
-- Handle stale data, gaps, errors, and network interruptions.
-- Justify every new dependency.
+## 4. Инженерные правила
+- Строгий режим TypeScript (strict mode).
+- Логика, специфичная для конкретных бирж, изолируется только внутри адаптеров.
+- Стратегии генерируют намерения (intents); они никогда не вызывают API бирж напрямую.
+- Слой исполнения и риск-менеджмента валидирует все намерения перед созданием ордеров.
+- Доменная логика должна быть детерминированной и легко тестируемой изолированно.
+- Версионируйте определения стратегий и модели исполнения.
+- Явно учитывайте комиссии, фандинг, шаг цены/лота, минимальный объем и проскальзывание.
+- Пишите тесты для математических расчетов и пограничных условий.
+- Обрабатывайте устаревшие данные, пропуски в свечах, сетевые разрывы и ошибки.
+- Обосновывайте необходимость каждой новой подключаемой зависимости.
 
-## 5. Trading correctness and safety
-- No strategy may bypass risk checks.
-- Do not use future candle data in historical decisions (no look-ahead bias).
-- Define when a candle becomes available and when an order is assumed fillable.
-- Include fees and relevant funding in performance calculations.
-- Never silently substitute missing fee/funding values; label defaults as assumptions.
-- Distinguish simulated fills from exchange-confirmed fills.
-- Never describe a strategy as profitable or safe without evidence and qualification.
+## 5. Корректность и безопасность торговли
+- Ни одна стратегия не имеет права обходить проверки риск-менеджера.
+- Запрещено использовать данные будущих свечей при принятии исторических решений (no look-ahead bias).
+- Четко определяйте момент доступности свечи и момент допустимого исполнения ордера.
+- Обязательно включайте комиссии и фандинг в расчет финансового результата.
+- Никогда скрытно не подставляйте нулевые комиссии; явно маркируйте значения по умолчанию как допущения.
+- Разграничивайте смоделированные ордера и подтвержденные биржей исполнения.
+- Никогда не называйте стратегию гарантированно прибыльной или безопасной без строгих доказательств и оговорок.
 
-## 6. Required workflow
-Before coding: summarize task, inspect repository, list files, risks, and tests.
-During coding: make the smallest complete change; test targeted behavior.
-After coding: report changed files, exact checks run, results, limitations, and update project docs.
+## 6. Обязательный процесс работы
+- **До кодинга:** сформулируйте задачу, проверьте репозиторий, составьте список затрагиваемых файлов, потенциальных рисков и необходимых тестов.
+- **Во время кодинга:** делайте минимальные целостные изменения; проверяйте целевое поведение.
+- **После кодинга:** зафиксируйте измененные файлы, перечень выполненных проверок, результаты, известные ограничения и обновите проектную документацию.
 
-Update `CURRENT_STATE.md`, `PROGRESS.md`, `TODO.md`, and `CHANGELOG.md` when state changes. Update architecture/decision records when a design decision changes.
+Своевременно обновляйте `CURRENT_STATE.md`, `PROGRESS.md`, `TODO.md` и `CHANGELOG.md` при смене состояния проекта. Обновляйте архитектурную документацию при изменении принятых решений.
 
-## 7. No fabricated claims
-Never claim tests, API calls, or execution were verified unless actually run. Clearly label mock data and placeholders.
+## 7. Запрет на недостоверные утверждения
+Никогда не заявляйте, что тесты пройдены или вызовы API проверены, если они фактически не запускались. Всегда четко помечайте моки, заглушки и симулированные данные.

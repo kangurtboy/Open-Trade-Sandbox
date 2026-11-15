@@ -1,21 +1,21 @@
-# Known Issues and Risks
+# Известные проблемы и проектные риски (Known Issues and Risks)
 
-## Foundation-stage risks
-- First public market-data provider is not selected.
-- Exchange fee schedules and funding data may be account-specific, product-specific, or unavailable through public endpoints.
-- Paper fills cannot exactly match real fills due to latency, liquidity, queue priority, spread, partial fills, and market impact.
-- Historical candle-only backtests require explicit assumptions about intrabar price path and order fills.
-- Custom strategy code requires a secure sandbox and resource limits.
-- PWA cannot guarantee background strategy execution after browser suspension/closure.
-- Chart library license/version must be verified.
+## Риски этапа формирования фундамента
+- Не зафиксирован первый публичный поставщик рыночных данных (предлагается Binance).
+- Сетки комиссий бирж и данные фандинга могут быть закрытыми, специфичными для типа контракта или недоступными через публичные эндпоинты.
+- Результаты виртуальной торговли не могут быть абсолютно идентичны реальным сделкам из-за латентности, очереди в биржевом стакане, спреда, частичных исполнений и влияния ордеров на рынок.
+- Исторический бэктестинг только по свечам требует явных допущений о внутрисвечном движении цены и вероятности исполнения лимитных заявок.
+- Пользовательский код стратегий потребует надежной изолированной песочницы с ограничениями по ресурсам.
+- Браузерное PWA-приложение не может гарантировать фоновое исполнение стратегий при блокировке экрана или закрытии браузера.
+- Необходимо проверить лицензию используемой версии библиотеки графиков (Lightweight Charts).
 
-## Not implemented yet
-- Strategy catalog/runtime.
-- Backtesting engine.
-- Paper account simulator.
-- Live exchange execution.
-- AI assistant.
-- Advanced drawing tools and full indicator suite.
+## Модули, еще не реализованные в коде
+- Каталог и рантайм торговых стратегий.
+- Движок исторического бэктестинга.
+- Симулятор демо-счета и виртуального баланса.
+- Модуль боевого исполнения ордеров.
+- Интеграция с ИИ-ассистентом.
+- Продвинутые графические инструменты и полный набор индикаторов.
 
-## Resolution rule
-For every real issue, record reproduction steps, expected/actual behavior, environment, severity, and a proposed fix.
+## Правило фиксации проблем
+Для каждой обнаруженной реальной проблемы фиксируйте: шаги воспроизведения, ожидаемое и фактическое поведение, параметры окружения, уровень критичности (severity) и предлагаемое решение.

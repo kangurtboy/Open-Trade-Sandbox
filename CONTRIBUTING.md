@@ -1,40 +1,45 @@
-# Contributing
+# Руководство по участию в проекте (Contributing)
 
-Thanks for considering a contribution to Open Trade Sandbox.
+Спасибо за интерес к участию в развитии Open Trade Sandbox!
 
-## Before starting
+## Перед началом работы
 
-- Read `README.md`, `docs/PROJECT_VISION.md`, `docs/ARCHITECTURE.md`, and `docs/ai/AGENT_INSTRUCTIONS.md`.
-- Check open issues and `docs/TODO.md`.
-- For significant changes, open an issue or write a short proposal before implementation.
-- Do not introduce a dependency without explaining why native platform capabilities or existing dependencies are insufficient.
+- Внимательно ознакомьтесь с `README.md`, `docs/PROJECT_VISION.md`, `docs/ARCHITECTURE.md` и `docs/ai/AGENT_INSTRUCTIONS.md`.
+- Проверьте открытые задачи в `docs/TODO.md` и в разделе Issues репозитория.
+- Для крупных архитектурных или функциональных изменений предварительно создайте Issue или краткое описание предложения перед реализацией.
+- Не добавляйте новые зависимости без обоснования, почему стандартных средств платформы или уже подключенных библиотек недостаточно.
 
-## Development rules
+## Инженерные правила разработки
 
-- TypeScript strict mode.
-- Keep modules small and responsibilities explicit.
-- Prefer pure domain functions for calculations and transformations.
-- Keep exchange-specific code behind provider adapters.
-- Never commit API keys, secrets, personal data, or `.env` files.
-- No real order execution in the MVP.
-- Add tests for business logic and regression fixes.
-- Handle loading, empty, stale, offline, and error states explicitly.
-- Avoid unbounded polling, uncontrolled WebSocket reconnect loops, and excessive chart re-renders.
+- **Строгий режим TypeScript (strict mode):** строгая типизация без `any`.
+- **Чистота архитектуры:** модули должны быть компактными, а их зоны ответственности — однозначно определенными.
+- **Чистые функции:** отдавайте предпочтение чистым функциям предметной области для математических расчетов, индикаторов и преобразований данных.
+- **Изоляция биржевой специфики:** код, специфичный для конкретных бирж, должен располагаться строго внутри адаптеров провайдеров.
+- **Безопасность данных:** никогда не коммитьте API-ключи, секреты, токены, личные данные и файлы `.env`.
+- **MVP-ограничения:** никакого реального исполнения сделок на бирже в MVP.
+- **Тестирование:** покрывайте тестами бизнес-логику, математику расчетов, граничные случаи и исправления багов.
+- **Состояния интерфейса:** обязательно и явно обрабатывайте состояния загрузки, пустых данных, устаревших данных (stale), потери сети (offline) и ошибок.
+- **Производительность:** избегайте бесконечного агрессивного поллинга, неуправляемых циклов переподключения WebSocket и избыточных ререндеров графика.
 
-## Pull requests
+## Требования к Pull Request (PR)
 
-A PR should include:
-- What changed and why.
-- Screenshots or a short recording for visible UI changes.
-- Tests and commands run.
-- Any documentation updates.
-- Known limitations and follow-up tasks.
+Каждый PR должен содержать:
+- Описание внесенных изменений и обоснование их необходимости.
+- Скриншоты или короткую запись экрана для видимых изменений интерфейса.
+- Список запущенных проверок и тестов с их результатами.
+- Обновление соответствующей документации (при изменении контрактов или функционала).
+- Список известных ограничений и задач для последующей доработки.
 
-## Commit style
+## Стиль коммитов
 
-Use clear imperative messages, optionally following Conventional Commits:
+Рекомендуется использовать понятные сообщения в повелительном наклонении по стандарту Conventional Commits:
 `feat: add market selector`, `fix: handle empty candle response`, `docs: clarify data flow`.
 
-## Definition of done
+## Критерий готовности (Definition of Done)
 
-A change is done only when it works, is type-safe, has appropriate tests, handles failure states, passes the available checks, and has updated documentation where relevant.
+Задача считается выполненной только тогда, когда:
+1. Код полностью работоспособен и проходит type-check без ошибок.
+2. Написаны и успешно проходят соответствующие тесты.
+3. Корректно обработаны все ошибочные и пограничные состояния.
+4. Пройдены все доступные проверки (линтер, форматирование, сборка).
+5. При необходимости обновлена проектная документация.

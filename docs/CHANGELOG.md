@@ -1,10 +1,11 @@
-# Changelog
+# История изменений (Changelog)
 
-## [Unreleased]
-### Added
-- Initial project foundation.
-- Automation-first product definition and strategy-centric workflow.
-- Strategy Library/Lab, Backtesting, Paper Trading, and future Live mode requirements.
-- Unified strategy/order/risk architecture direction.
-- Fee, funding, slippage, precision, and simulation-parity requirements.
-- Strategy engine and expanded terminal module specifications.
+## [Не выпущено] (Unreleased)
+### Добавлено
+- Перевод всей документации проекта на чистый, качественный русский язык.
+- Начальный фундамент проекта.
+- Определение продукта с упором на автоматизацию (automation-first) и стратегия-центричный процесс.
+- Требования к Библиотеке/Лаборатории стратегий, Бэктестингу, Демо-торговле и боевому режиму.
+- Целевая архитектура с едиными контрактами стратегий, ордеров и правил риска.
+- Модель реалистичного исполнения: комиссии, фандинг, проскальзывание, точность тиков/лотов.
+- Спецификации терминала и движка торговых стратегий.

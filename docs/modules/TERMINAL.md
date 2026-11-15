@@ -1,43 +1,43 @@
-# Terminal Module
+# Модуль Терминала (Terminal Module)
 
-## Purpose
-Provide the visual market workspace used to inspect markets, configure chart analysis, and later observe strategy execution and backtest results.
+## Назначение
+Предоставить пользователю интерактивное визуальное рабочее пространство для анализа рынков, настройки графиков, а на следующих этапах — для наблюдения за работой стратегий и воспроизведения результатов бэктестинга.
 
-## MVP components
-- `TerminalPage`
-- `TerminalHeader`
-- `MarketSelector`
-- `WatchlistPanel`
-- `TimeframeSelector`
-- `CandlestickChart`
-- `VolumeSeries`
-- `MarketDataStatus`
-- Chart settings panel (theme/colors/grid/scale/fullscreen)
+## Компоненты MVP
+- `TerminalPage` — главная страница терминала.
+- `TerminalHeader` — верхняя панель (выбор пары, быстрые параметры, статус сети).
+- `MarketSelector` — поиск и выбор биржи / торговой пары.
+- `WatchlistPanel` — панель избранных инструментов (вотчлист).
+- `TimeframeSelector` — переключатель интервалов (1m, 5m, 15m, 1h, 4h, 1d и др.).
+- `CandlestickChart` — свечной график на базе Lightweight Charts.
+- `VolumeSeries` — гистограмма торговых объемов.
+- `MarketDataStatus` — индикатор статуса соединения и свежести данных (online / offline / stale).
+- Панель настроек графика (тема, цвета свечей, отображение сетки, тип шкалы, полноэкранный режим).
 
-## Planned chart capabilities
-- Candlestick and volume display.
-- Crosshair, zoom, pan, fit-content.
-- Configurable candle/up/down colors and chart background.
-- Grid and scale settings.
-- Fullscreen chart/workspace.
-- Drawing tools: trend line, horizontal/vertical line, rectangle, measurement tool.
-- Indicators and overlays.
-- Strategy signal/order/fill markers.
-- Backtest range highlighting and playback.
+## Возможности графика
+- Отображение японских свечей (Candlestick) и объемов (Volume).
+- Перекрестие (Crosshair), масштабирование (Zoom), перемещение (Pan), подгонка под экран (Fit content).
+- Настраиваемые цвета растущих/падающих свечей и фона графика.
+- Настройки координатной сетки и ценовой шкалы.
+- Полноэкранный режим терминала.
+- Графические инструменты: линия тренда, горизонтальные/вертикальные уровни, прямоугольники, линейка измерения цены и процентов.
+- Технические индикаторы и наложения.
+- Визуальные отметки событий стратегии: сигнал, выставление заявки, исполнение, стоп-лосс, тейк-профит.
+- Подсветка диапазона бэктеста и плеер воспроизведения сделок на графике.
 
-Advanced drawing/indicator tools may be staged after the first functioning chart; the architecture should avoid coupling chart rendering to a particular strategy.
+*Примечание:* Сложные инструменты разметки и индикаторы внедряются поэтапно после запуска базового рабочего графика; архитектура рендера графика не должна зависеть от логики конкретных стратегий.
 
-## State
-- selected provider, symbol, interval;
-- candles and request status;
-- last successful fetch timestamp;
-- local watchlist and chart preferences;
-- later: selected strategy/session and visible event overlays.
+## Состояние модуля (State)
+- Выбранный провайдер данных, торговый символ и интервал свечей.
+- Массив свечей и текущий статус загрузки.
+- Временная метка последнего успешного получения данных.
+- Список избранных пар и сохраненные настройки графика.
+- На последующих этапах: активная сессия стратегии и отображаемые события на графике.
 
-## Rules
-- UI does not call exchange APIs directly.
-- Chart receives normalized data and common visual event models.
-- Failed refresh must not silently erase good data.
-- Stale data is visibly marked.
-- Avoid recreating chart instances on every state update.
-- Clean up chart subscriptions and observers.
+## Инженерные правила
+- Интерфейс не обращается к API бирж напрямую — только через бэкенд проекта.
+- График принимает строго нормализованные данные и единую модель событий.
+- Ошибка при очередном фоновом обновлении не должна стирать уже отрисованные свечи.
+- Устаревшие данные визуально помечаются специальным индикатором.
+- Не допускается пересоздание инстанса графика при каждом изменении состояния React.
+- Обязательно корректно очищаются подписки, события и таймеры при размонтировании компонентов.

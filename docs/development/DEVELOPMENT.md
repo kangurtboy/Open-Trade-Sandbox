@@ -1,33 +1,33 @@
-# Development Guide
+# Руководство по разработке (Development Guide)
 
-## Environment
-Use a currently supported Node.js LTS release. Pin the selected version in project configuration once the scaffold is created. Use one package manager and commit its lockfile.
+## Рабочее окружение
+Используется актуальная версия Node.js LTS. Зафиксируйте выбранную версию в конфигурации проекта при создании каркаса приложений. Используйте один пакетный менеджер (npm) и обязательно коммитьте созданный lock-файл.
 
-## Required checks
-- Formatting check
-- Lint
-- Typecheck
-- Unit tests
-- Production build
-- Browser smoke test for core terminal flow
+## Обязательные проверки качества кода
+- Проверка форматирования (Prettier).
+- Проверка линтером (ESLint).
+- Проверка статической типизации (TypeScript Typecheck).
+- Запуск unit-тестов.
+- Сборка продакшн-бандла (Production build).
+- Дымовое тестирование в браузере (Smoke test) ключевого сценария терминала.
 
-## Testing strategy
-- Unit tests: candle parsing, normalization, validation, sorting, duplicate handling, interval mapping, error mapping.
-- API tests: query validation, provider timeout, unsupported symbol, invalid upstream payload.
-- UI tests: symbol selection, timeframe switching, loading/error/stale states.
-- E2E: app loads, selects a pair, fetches candles, renders chart, reloads with preferences retained.
+## Стратегия тестирования
+- **Unit-тесты:** парсинг свечей, нормализация данных, валидация полей, сортировка по времени, обработка дубликатов, преобразование таймфреймов, маппинг ошибок.
+- **Интеграционные тесты API:** валидация query-параметров, обработка таймаутов провайдера, реакция на неподдерживаемый символ, защита от поврежденных данных сторонних сервисов.
+- **UI-тесты:** выбор торговой пары, переключение таймфрейма, корректность экранов загрузки, ошибок и устаревших данных.
+- **E2E-тесты:** приложение загружается, выбирает пару, получает свечи с бэкенда, корректно рендерит график и сохраняет выбранные параметры после перезагрузки страницы.
 
-## Network resilience
-The application should tolerate intermittent connectivity:
-- Set explicit request timeouts.
-- Avoid aggressive automatic retries.
-- Use bounded retry with backoff only for safe public-data GET requests.
-- Preserve last known good chart data and mark it stale.
-- Show a retry action when a request fails.
+## Сетевая устойчивость (Network Resilience)
+Приложение должно сохранять стабильность при нестабильном интернет-соединении:
+- Задавать явные таймауты на все сетевые запросы.
+- Избегать агрессивных бесконечных автоматических повторов (retries).
+- Использовать ограниченное число повторов с экспоненциальной задержкой (exponential backoff) только для безопасных GET-запросов публичных данных.
+- Сохранять последние успешно загруженные данные графика и визуально помечать их как устаревшие (stale).
+- Предоставлять пользователю понятную кнопку повторной попытки запроса при сетевой ошибке.
 
-## Performance
-- Bound candle history and cache size.
-- Avoid unnecessary chart reinitialization.
-- Debounce symbol search.
-- Avoid polling faster than provider limits or product requirements.
-- Measure before adding caching layers or state libraries.
+## Производительность
+- Ограничивать объем сохраняемой истории свечей и размер кэша в браузере.
+- Не допускать пересоздания экземпляров графика (Lightweight Charts) при обновлении состояния React.
+- Использовать debounce для поисковой строки торговых пар.
+- Не опрашивать сервер чаще, чем это разрешено лимитами провайдера и необходимо для пользовательского интерфейса.
+- Сначала измерять узкие места, а уже затем добавлять дополнительные уровни кэширования или глобальные библиотеки стейта.

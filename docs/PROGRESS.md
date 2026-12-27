@@ -1,5 +1,18 @@
 # Журнал прогресса (Progress Log)
 
+## 27.12.2026 — Фаза 2 (часть 1): Движок стратегий и первая стратегия EMA Crossover
+- Определены единые контракты стратегий (`StrategyDefinitionMeta`, `StrategyIntent`, `StrategyOverlaySeries`, `StrategyLifecycleState`) в `packages/shared`.
+- Реализован детерминированный движок и стратегия `EMA Crossover v1.0.0` (поддержка `Long + Short`, `long-only`, `short-only`, 3 пресета, строгая валидация параметров) + эндпоинты `/api/v1/strategies`, `/validate`, `/evaluate`.
+- Проведены тесты по скиллу `strategy-logic-verification`: детерминизм, префикс-инвариантность (zero look-ahead bias), пограничные кейсы и интеграционные тесты API.
+- Обновлён интерфейс терминала в стиле Liquid Glass: единая правая панель с вкладками «Вотчлист | Стратегии», модальное окно каталога стратегий, редактор параметров, управление жизненным циклом, журнал сигналов и отображение линий EMA + маркеров `LONG` / `SHORT` прямо на графике.
+- Выполнены `npm run verify` и `npm run qa:ui` (8/8 UI-проверок + визуальная инспекция скриншота `desktop-strategy-ema.png`).
+
+## 27.12.2026 — Реализация Terminal Foundation v0.1
+- Инициализирован монорепозиторий (`npm workspaces`): `packages/shared`, `apps/server`, `apps/web`, настроены TypeScript strict mode, ESLint, Prettier, Vitest и CI (`.github/workflows/ci.yml`).
+- Реализован бэкенд на Fastify с эндпоинтами `/api/v1/health`, `/api/v1/markets`, `/api/v1/symbols`, `/api/v1/candles` и изолированными адаптерами публичных фьючерсных данных **Binance USDT-M Futures** и **Bybit Linear Futures**.
+- Реализован адаптивный PWA-терминал на React + Vite + Tailwind CSS + TradingView Lightweight Charts (`Apache-2.0`): свечи и объёмы, выбор биржи/пары с поиском, таймфреймы, вотчлист, настройки отображения, `LocalStorage` + `IndexedDB` кэш, горизонтальные уровни и линейка измерения, индикация `online / stale / offline / error`.
+- Выполнены и пройдены проверки: `npm run lint`, `npm run typecheck`, `npm run test` (16/16), `npm run build` (PWA SW сгенерирован) и живой smoke-тест сервера (Binance Futures: 517 контрактов, Bybit Futures: 840 контрактов, свечи `BTCUSDT` получены).
+
 ## 15.11.2026 — Перевод документации на русский язык
 - Выполнен аккуратный и качественный перевод всей технической и проектной документации на русский язык.
 - Сохранена и четко сформулирована профессиональная финансовая и инженерная терминология.

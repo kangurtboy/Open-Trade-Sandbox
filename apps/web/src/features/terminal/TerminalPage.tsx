@@ -1,0 +1,942 @@
+import {
+  TIMEFRAME_MS,
+  type BacktestExecutionConfig,
+  type BacktestResponse,
+  type Candle,
+  type MarketId,
+  type MarketInfo,
+  type MarketSpecsResponse,
+  type StrategyDefinitionMeta,
+  type StrategyIntent,
+  type StrategyLifecycleState,
+  type StrategyOverlaySeries,
+  type StrategyPriceLine,
+  type StrategyValidationError,
+  type SymbolInfo,
+  type Timeframe,
+} from '@ots/shared';
+import { Activity, AlertCircle, FlaskConical, RefreshCw, Star, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchMarketSpecs, runBacktestApi } from '../../services/api/backtestApi';
+import { fetchCandles, fetchMarkets, fetchSymbols } from '../../services/api/marketApi';
+import {
+  evaluateStrategy,
+  fetchStrategies,
+  validateStrategyParams,
+} from '../../services/api/strategyApi';
+import {
+  getCachedCandles,
+  loadWatchlist,
+  saveCachedCandles,
+  saveWatchlist,
+} from '../../storage/indexedDbCache';
+import {
+  loadHorizontalLevels,
+  loadPreferences,
+  saveHorizontalLevels,
+  savePreferences,
+} from '../../storage/localSettings';
+import { BacktestPanel } from '../backtesting/BacktestPanel';
+import { BacktestReportPanel } from '../backtesting/BacktestReportPanel';
+import { StrategyPanel } from '../strategies/StrategyPanel';
+import { StrategyPickerModal } from '../strategies/StrategyPickerModal';
+import { WatchlistPanel } from '../watchlist/WatchlistPanel';
+import { CandlestickChart } from './components/CandlestickChart';
+import { ChartSettingsModal } from './components/ChartSettingsModal';
+import { ChartToolbar } from './components/ChartToolbar';
+import { MarketSelector } from './components/MarketSelector';
+import { TerminalHeader } from './components/TerminalHeader';
+import type {
+  ChartSettings,
+  ConnectionStatus,
+  DrawingTool,
+  HorizontalLevel,
+  ResolvedTheme,
+  TerminalPreferences,
+  WatchlistItem,
+} from './types';
+
+const FALLBACK_MARKETS: MarketInfo[] = [
+  {
+    id: 'binance-futures',
+    exchange: 'binance',
+    name: 'Binance USDT-M Futures',
+    marketType: 'futures',
+    contractType: 'linear-perpetual',
+    supportedTimeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
+    defaultSymbol: 'BTCUSDT',
+    status: 'active',
+  },
+  {
+    id: 'bybit-futures',
+    exchange: 'bybit',
+    name: 'Bybit Linear Futures',
+    marketType: 'futures',
+    contractType: 'linear-perpetual',
+    supportedTimeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
+    defaultSymbol: 'BTCUSDT',
+    status: 'active',
+  },
+];
+
+function getPollingIntervalMs(timeframe: Timeframe): number {
+  const tfMs = TIMEFRAME_MS[timeframe];
+  if (tfMs <= 60_000) return 5_000;
+  if (tfMs <= 5 * 60_000) return 10_000;
+  if (tfMs <= 15 * 60_000) return 15_000;
+  return 30_000;
+}
+
+function getSystemTheme(): ResolvedTheme {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return 'dark';
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+export function TerminalPage() {
+  const [prefs, setPrefs] = useState<TerminalPreferences>(() => loadPreferences());
+  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
+  const [markets, setMarkets] = useState<MarketInfo[]>(FALLBACK_MARKETS);
+  const [symbolsByMarket, setSymbolsByMarket] = useState<Record<string, SymbolInfo[]>>({});
+  const [symbolsLoading, setSymbolsLoading] = useState(false);
+  const [symbolsError, setSymbolsError] = useState<string | null>(null);
+
+  const [candles, setCandles] = useState<Candle[]>([]);
+  const [status, setStatus] = useState<ConnectionStatus>('loading');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+
+  const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
+  const [isWatchlistOpen, setIsWatchlistOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
+  const [sidebarTab, setSidebarTab] = useState<'watchlist' | 'strategies' | 'backtest'>('watchlist');
+  const [isMarketSelectorOpen, setIsMarketSelectorOpen] = useState(false);
+  const [selectorMarket, setSelectorMarket] = useState<MarketId>(prefs.market);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Strategy Library state (Phase 2)
+  const [strategies, setStrategies] = useState<StrategyDefinitionMeta[]>([]);
+  const [selectedStrategyId, setSelectedStrategyId] = useState<string | null>(null);
+  const [strategyParams, setStrategyParams] = useState<Record<string, number | string | boolean>>(
+    {},
+  );
+  const [strategyLifecycle, setStrategyLifecycle] = useState<StrategyLifecycleState>('draft');
+  const [strategyValidationErrors, setStrategyValidationErrors] = useState<
+    StrategyValidationError[]
+  >([]);
+  const [strategyIntents, setStrategyIntents] = useState<StrategyIntent[]>([]);
+  const [strategyOverlays, setStrategyOverlays] = useState<StrategyOverlaySeries[]>([]);
+  const [strategyPriceLines, setStrategyPriceLines] = useState<StrategyPriceLine[]>([]);
+  const [showStrategyOnChart, setShowStrategyOnChart] = useState(true);
+  const [isEvaluatingStrategy, setIsEvaluatingStrategy] = useState(false);
+  const [strategyEvalError, setStrategyEvalError] = useState<string | null>(null);
+  const [isStrategyPickerOpen, setIsStrategyPickerOpen] = useState(false);
+
+  // Backtesting state (Phase 3) — default deposit 100 USDT
+  const [backtestLimit, setBacktestLimit] = useState<number>(300);
+  const [backtestConfig, setBacktestConfig] = useState<BacktestExecutionConfig>({
+    initialCapital: 100,
+    positionSizePct: 50,
+    leverage: 5,
+    slippageBps: 2,
+    useExchangeFunding: true,
+    riskLimits: {
+      maxLeverage: 20,
+      maxPositionSizePct: 100,
+      maxDrawdownPct: 50,
+    },
+  });
+  const [marketSpecs, setMarketSpecs] = useState<MarketSpecsResponse | null>(null);
+  const [specsLoading, setSpecsLoading] = useState(false);
+  const [backtestReport, setBacktestReport] = useState<BacktestResponse | null>(null);
+  const [isBacktestRunning, setIsBacktestRunning] = useState(false);
+  const [backtestError, setBacktestError] = useState<string | null>(null);
+
+  const [activeTool, setActiveTool] = useState<DrawingTool>('pointer');
+  const [measureSummary, setMeasureSummary] = useState<string | null>(null);
+  const [horizontalLevels, setHorizontalLevels] = useState<HorizontalLevel[]>(() =>
+    loadHorizontalLevels(prefs.market, prefs.symbol),
+  );
+  const [fitTrigger, setFitTrigger] = useState(0);
+
+  const terminalRootRef = useRef<HTMLDivElement>(null);
+  const candlesLengthRef = useRef(0);
+  candlesLengthRef.current = candles.length;
+  const requestedMarketsRef = useRef<Set<MarketId>>(new Set());
+
+  const resolvedTheme: ResolvedTheme =
+    prefs.chartSettings.theme === 'system' ? systemTheme : prefs.chartSettings.theme;
+
+  // Track OS theme changes dynamically
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemTheme(e.matches ? 'dark' : 'light');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Apply dark/light class to document root
+  useEffect(() => {
+    const root = document.documentElement;
+    if (resolvedTheme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    savePreferences(prefs);
+  }, [prefs, resolvedTheme]);
+
+  // Listen to browser online/offline events
+  useEffect(() => {
+    const onOnline = () => setIsBrowserOnline(true);
+    const onOffline = () => {
+      setIsBrowserOnline(false);
+      setStatus('offline');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Listen to fullscreen changes
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Auto-collapse watchlist drawer when viewport transitions to mobile width
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 1024) {
+        setIsWatchlistOpen(false);
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Load watchlist, markets, and strategies catalog on mount
+  useEffect(() => {
+    void loadWatchlist().then(setWatchlist);
+
+    const controller = new AbortController();
+    void fetchMarkets(controller.signal)
+      .then((res) => {
+        if (res.markets.length > 0) setMarkets(res.markets);
+      })
+      .catch(() => {
+        // Keep fallback markets list
+      });
+
+    void fetchStrategies(controller.signal)
+      .then((res) => {
+        setStrategies(res.strategies);
+        const first = res.strategies[0];
+        if (first) {
+          setSelectedStrategyId(first.id);
+          const defaults: Record<string, number | string | boolean> = {};
+          for (const field of first.paramsSchema) {
+            defaults[field.key] = field.defaultValue;
+          }
+          setStrategyParams(defaults);
+          setStrategyLifecycle('validated');
+        }
+      })
+      .catch(() => {
+        // Non-fatal if strategy catalog temporarily unavailable
+      });
+
+    return () => controller.abort();
+  }, []);
+
+  // Load symbols for active market, selector market, and any market in watchlist
+  const ensureSymbolsLoaded = useCallback((market: MarketId) => {
+    if (requestedMarketsRef.current.has(market)) return;
+    requestedMarketsRef.current.add(market);
+    setSymbolsLoading(true);
+    setSymbolsError(null);
+    void fetchSymbols(market)
+      .then((res) => {
+        setSymbolsByMarket((prev) => ({ ...prev, [market]: res.symbols }));
+      })
+      .catch((err: unknown) => {
+        requestedMarketsRef.current.delete(market);
+        setSymbolsError(err instanceof Error ? err.message : 'Не удалось загрузить пары');
+      })
+      .finally(() => setSymbolsLoading(false));
+  }, []);
+
+  useEffect(() => {
+    ensureSymbolsLoaded(prefs.market);
+  }, [prefs.market, ensureSymbolsLoaded]);
+
+  useEffect(() => {
+    if (isMarketSelectorOpen) {
+      ensureSymbolsLoaded(selectorMarket);
+    }
+  }, [isMarketSelectorOpen, selectorMarket, ensureSymbolsLoaded]);
+
+  useEffect(() => {
+    for (const item of watchlist) {
+      ensureSymbolsLoaded(item.market);
+    }
+  }, [watchlist, ensureSymbolsLoaded]);
+
+  // Return to pointer tool on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isMarketSelectorOpen && !isSettingsOpen) {
+        setActiveTool('pointer');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMarketSelectorOpen, isSettingsOpen]);
+
+  // Load saved horizontal levels when switching market/symbol
+  useEffect(() => {
+    setHorizontalLevels(loadHorizontalLevels(prefs.market, prefs.symbol));
+    setMeasureSummary(null);
+  }, [prefs.market, prefs.symbol]);
+
+  // Fetch candles with cache hydration + REST polling + stale/error handling
+  const loadCandles = useCallback(
+    async (opts?: { isBackground?: boolean; signal?: AbortSignal }) => {
+      const isBg = opts?.isBackground ?? false;
+
+      if (!isBrowserOnline) {
+        setStatus(candlesLengthRef.current > 0 ? 'offline' : 'offline');
+        return;
+      }
+
+      if (!isBg && candlesLengthRef.current === 0) {
+        setStatus('loading');
+      }
+
+      try {
+        const res = await fetchCandles({
+          market: prefs.market,
+          symbol: prefs.symbol,
+          timeframe: prefs.timeframe,
+          limit: 300,
+          signal: opts?.signal,
+        });
+
+        setCandles(res.candles);
+        setLastUpdatedAt(Date.now());
+        setErrorMessage(null);
+        setStatus('online');
+
+        if (!isBg) {
+          setFitTrigger((n) => n + 1);
+        }
+
+        void saveCachedCandles(prefs.market, prefs.symbol, prefs.timeframe, res.candles);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        const msg = err instanceof Error ? err.message : 'Ошибка загрузки свечей';
+        setErrorMessage(msg);
+        // Never wipe already rendered candles on background refresh failure
+        setStatus(candlesLengthRef.current > 0 ? 'stale' : 'error');
+      }
+    },
+    [prefs.market, prefs.symbol, prefs.timeframe, isBrowserOnline],
+  );
+
+  // Hydrate from IndexedDB cache on pair/timeframe change, then fetch fresh candles & start polling
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+
+    setCandles([]);
+    setErrorMessage(null);
+    setStatus(isBrowserOnline ? 'loading' : 'offline');
+
+    void getCachedCandles(prefs.market, prefs.symbol, prefs.timeframe).then((cached) => {
+      if (cancelled) return;
+      if (cached && cached.candles.length > 0) {
+        setCandles(cached.candles);
+        setLastUpdatedAt(cached.savedAt);
+        setStatus(isBrowserOnline ? 'stale' : 'offline');
+        setFitTrigger((n) => n + 1);
+      }
+      void loadCandles({ isBackground: false, signal: controller.signal });
+    });
+
+    const intervalMs = getPollingIntervalMs(prefs.timeframe);
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadCandles({ isBackground: true });
+      }
+    }, intervalMs);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearInterval(pollId);
+    };
+  }, [prefs.market, prefs.symbol, prefs.timeframe, isBrowserOnline, loadCandles]);
+
+  // Mark data as stale if no update for > 2.5x polling interval
+  useEffect(() => {
+    if (!lastUpdatedAt || status !== 'online') return;
+    const staleThreshold = getPollingIntervalMs(prefs.timeframe) * 2.5;
+    const timer = window.setTimeout(() => {
+      setStatus('stale');
+    }, staleThreshold);
+    return () => window.clearTimeout(timer);
+  }, [lastUpdatedAt, status, prefs.timeframe]);
+
+  const symbolLookup = useMemo(() => {
+    const map = new Map<string, SymbolInfo>();
+    for (const list of Object.values(symbolsByMarket)) {
+      for (const item of list) {
+        map.set(`${item.market}:${item.symbol}`, item);
+      }
+    }
+    return map;
+  }, [symbolsByMarket]);
+
+  const activeSymbolInfo = symbolLookup.get(`${prefs.market}:${prefs.symbol}`);
+  const pricePrecision = activeSymbolInfo?.pricePrecision ?? 2;
+  const latestCandlePrice = candles[candles.length - 1]?.close ?? activeSymbolInfo?.lastPrice ?? null;
+
+  const marketLabel =
+    markets.find((m) => m.id === prefs.market)?.name ?? prefs.market;
+
+  const watchlistIds = useMemo(
+    () => new Set(watchlist.map((item) => item.id)),
+    [watchlist],
+  );
+
+  const isFavorite = watchlistIds.has(`${prefs.market}:${prefs.symbol}`);
+
+  const handleToggleWatchlist = useCallback((market: MarketId, symbol: string) => {
+    const normalized = symbol.toUpperCase();
+    const id = `${market}:${normalized}`;
+    setWatchlist((prev) => {
+      const exists = prev.some((item) => item.id === id);
+      const next = exists
+        ? prev.filter((item) => item.id !== id)
+        : [...prev, { id, market, symbol: normalized, addedAt: Date.now() }];
+      void saveWatchlist(next);
+      return next;
+    });
+  }, []);
+
+  const handleSelectSymbol = useCallback((market: MarketId, symbol: string) => {
+    setPrefs((prev) => ({
+      ...prev,
+      market,
+      symbol: symbol.toUpperCase(),
+    }));
+  }, []);
+
+  const handleChangeTimeframe = useCallback((timeframe: Timeframe) => {
+    setPrefs((prev) => ({ ...prev, timeframe }));
+  }, []);
+
+  const handleChangeChartSettings = useCallback((chartSettings: ChartSettings) => {
+    setPrefs((prev) => ({ ...prev, chartSettings }));
+  }, []);
+
+  const handleAddHorizontalLevel = useCallback(
+    (price: number) => {
+      setHorizontalLevels((prev) => {
+        const next: HorizontalLevel[] = [
+          ...prev,
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            price,
+            color: '#94a3b8',
+          },
+        ];
+        saveHorizontalLevels(prefs.market, prefs.symbol, next);
+        return next;
+      });
+    },
+    [prefs.market, prefs.symbol],
+  );
+
+  const handleClearLevels = useCallback(() => {
+    setHorizontalLevels([]);
+    saveHorizontalLevels(prefs.market, prefs.symbol, []);
+  }, [prefs.market, prefs.symbol]);
+
+  const selectedStrategy = useMemo(
+    () => strategies.find((s) => s.id === selectedStrategyId) ?? null,
+    [strategies, selectedStrategyId],
+  );
+
+  // Validate strategy params whenever user edits them
+  useEffect(() => {
+    if (!selectedStrategyId) return;
+    const controller = new AbortController();
+    void validateStrategyParams(selectedStrategyId, strategyParams, controller.signal)
+      .then((res) => {
+        setStrategyValidationErrors(res.errors);
+        if (!res.valid && strategyLifecycle === 'running') {
+          setStrategyLifecycle('error');
+        } else if (res.valid && (strategyLifecycle === 'draft' || strategyLifecycle === 'error')) {
+          setStrategyLifecycle('validated');
+        }
+      })
+      .catch(() => {
+        // Ignore abort / transient validation errors
+      });
+    return () => controller.abort();
+  }, [selectedStrategyId, strategyParams, strategyLifecycle]);
+
+  // Evaluate strategy whenever running and market/symbol/timeframe/params/candles update
+  useEffect(() => {
+    if (
+      strategyLifecycle !== 'running' ||
+      !selectedStrategyId ||
+      strategyValidationErrors.length > 0 ||
+      candles.length === 0
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    setIsEvaluatingStrategy(true);
+    setStrategyEvalError(null);
+
+    void evaluateStrategy(
+      {
+        strategyId: selectedStrategyId,
+        market: prefs.market,
+        symbol: prefs.symbol,
+        timeframe: prefs.timeframe,
+        limit: 300,
+        params: strategyParams,
+      },
+      controller.signal,
+    )
+      .then((res) => {
+        setStrategyIntents(res.intents);
+        setStrategyOverlays(res.overlays);
+        setStrategyPriceLines(res.priceLines ?? []);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setStrategyEvalError(err instanceof Error ? err.message : 'Ошибка расчёта стратегии');
+        setStrategyLifecycle('error');
+      })
+      .finally(() => setIsEvaluatingStrategy(false));
+
+    return () => controller.abort();
+  }, [
+    strategyLifecycle,
+    selectedStrategyId,
+    strategyParams,
+    strategyValidationErrors.length,
+    prefs.market,
+    prefs.symbol,
+    prefs.timeframe,
+    candles.length,
+  ]);
+
+  const handleSelectStrategy = useCallback((strategy: StrategyDefinitionMeta) => {
+    setSelectedStrategyId(strategy.id);
+    const defaults: Record<string, number | string | boolean> = {};
+    for (const field of strategy.paramsSchema) {
+      defaults[field.key] = field.defaultValue;
+    }
+    setStrategyParams(defaults);
+    setStrategyValidationErrors([]);
+    setStrategyIntents([]);
+    setStrategyOverlays([]);
+    setStrategyPriceLines([]);
+    setStrategyEvalError(null);
+    setStrategyLifecycle('validated');
+  }, []);
+
+  const handleChangeStrategyParam = useCallback(
+    (key: string, value: number | string | boolean) => {
+      setStrategyParams((prev) => ({ ...prev, [key]: value }));
+    },
+    [],
+  );
+
+  const handleApplyStrategyPreset = useCallback(
+    (presetParams: Record<string, number | string | boolean>) => {
+      setStrategyParams({ ...presetParams });
+    },
+    [],
+  );
+
+  const handleResetStrategyDefaults = useCallback(() => {
+    if (!selectedStrategy) return;
+    const defaults: Record<string, number | string | boolean> = {};
+    for (const field of selectedStrategy.paramsSchema) {
+      defaults[field.key] = field.defaultValue;
+    }
+    setStrategyParams(defaults);
+  }, [selectedStrategy]);
+
+  // Load exchange fee schedule & latest funding rate for active market & symbol
+  useEffect(() => {
+    const controller = new AbortController();
+    setSpecsLoading(true);
+    void fetchMarketSpecs(prefs.market, prefs.symbol, controller.signal)
+      .then((res) => setMarketSpecs(res))
+      .catch(() => setMarketSpecs(null))
+      .finally(() => setSpecsLoading(false));
+    return () => controller.abort();
+  }, [prefs.market, prefs.symbol]);
+
+  const handleRunBacktest = useCallback(() => {
+    if (!selectedStrategyId || strategyValidationErrors.length > 0) return;
+    setIsBacktestRunning(true);
+    setBacktestError(null);
+    void runBacktestApi({
+      strategyId: selectedStrategyId,
+      market: prefs.market,
+      symbol: prefs.symbol,
+      timeframe: prefs.timeframe,
+      limit: backtestLimit,
+      params: strategyParams,
+      execution: backtestConfig,
+    })
+      .then((res) => {
+        setBacktestReport(res);
+        setStrategyOverlays(res.overlays);
+        setStrategyIntents(res.intents);
+        setStrategyPriceLines(res.priceLines);
+        setShowStrategyOnChart(true);
+      })
+      .catch((err: unknown) => {
+        setBacktestError(err instanceof Error ? err.message : 'Ошибка выполнения бэктеста');
+      })
+      .finally(() => setIsBacktestRunning(false));
+  }, [
+    selectedStrategyId,
+    strategyValidationErrors.length,
+    prefs.market,
+    prefs.symbol,
+    prefs.timeframe,
+    backtestLimit,
+    strategyParams,
+    backtestConfig,
+  ]);
+
+  const handleStopStrategy = useCallback(() => {
+    setStrategyLifecycle('stopped');
+    setStrategyIntents([]);
+    setStrategyOverlays([]);
+    setStrategyPriceLines([]);
+    setStrategyEvalError(null);
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    const el = terminalRootRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      void el.requestFullscreen?.().catch(() => {});
+    } else {
+      void document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  return (
+    <div
+      ref={terminalRootRef}
+      className="liquid-backdrop flex h-full w-full flex-col gap-2 p-2 text-slate-900 dark:text-slate-100"
+    >
+      <TerminalHeader
+        market={prefs.market}
+        marketLabel={marketLabel}
+        symbol={prefs.symbol}
+        timeframe={prefs.timeframe}
+        lastPrice={latestCandlePrice}
+        pricePrecision={pricePrecision}
+        isFavorite={isFavorite}
+        status={status}
+        lastUpdatedAt={lastUpdatedAt}
+        errorMessage={errorMessage}
+        isFullscreen={isFullscreen}
+        onOpenMarketSelector={() => {
+          setSelectorMarket(prefs.market);
+          setIsMarketSelectorOpen(true);
+        }}
+        onToggleFavorite={() => handleToggleWatchlist(prefs.market, prefs.symbol)}
+        onChangeTimeframe={handleChangeTimeframe}
+        onRetry={() => void loadCandles({ isBackground: false })}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onToggleFullscreen={handleToggleFullscreen}
+        onToggleWatchlist={() => setIsWatchlistOpen((v) => !v)}
+      />
+
+      {/* Non-blocking error/stale banner when candles are already visible */}
+      {(status === 'stale' || status === 'offline') && candles.length > 0 && errorMessage ? (
+        <div className="glass-panel flex items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+          <span className="truncate">
+            Показаны последние загруженные свечи. {errorMessage}
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadCandles({ isBackground: false })}
+            className="shrink-0 font-semibold underline hover:no-underline"
+          >
+            Повторить
+          </button>
+        </div>
+      ) : null}
+
+      <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden">
+          <main className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border">
+            <ChartToolbar
+              activeTool={activeTool}
+              levelsCount={horizontalLevels.length}
+              measureSummary={measureSummary}
+              onSelectTool={setActiveTool}
+              onClearLevels={handleClearLevels}
+              onFitContent={() => setFitTrigger((n) => n + 1)}
+            />
+
+            <div className="relative min-h-0 flex-1">
+              {candles.length === 0 && status === 'loading' ? (
+                <div className="flex h-full items-center justify-center text-sm text-slate-500">
+                  Загрузка свечей {prefs.symbol} ({prefs.timeframe})…
+                </div>
+              ) : candles.length === 0 && (status === 'error' || status === 'offline') ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                  <AlertCircle className="h-8 w-8 text-rose-500" />
+                  <div className="max-w-md text-sm text-slate-600 dark:text-slate-300">
+                    {errorMessage ?? 'Нет подключения к сети. Кэшированные данные отсутствуют.'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadCandles({ isBackground: false })}
+                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-500"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Повторить запрос
+                  </button>
+                </div>
+              ) : (
+                <CandlestickChart
+                  candles={candles}
+                  settings={prefs.chartSettings}
+                  resolvedTheme={resolvedTheme}
+                  pricePrecision={pricePrecision}
+                  activeTool={activeTool}
+                  horizontalLevels={horizontalLevels}
+                  strategyOverlays={
+                    showStrategyOnChart &&
+                    (strategyLifecycle === 'running' ||
+                      strategyLifecycle === 'paused' ||
+                      backtestReport !== null)
+                      ? strategyOverlays
+                      : []
+                  }
+                  strategyIntents={
+                    showStrategyOnChart &&
+                    (strategyLifecycle === 'running' ||
+                      strategyLifecycle === 'paused' ||
+                      backtestReport !== null)
+                      ? strategyIntents
+                      : []
+                  }
+                  strategyPriceLines={
+                    showStrategyOnChart &&
+                    (strategyLifecycle === 'running' ||
+                      strategyLifecycle === 'paused' ||
+                      backtestReport !== null)
+                      ? strategyPriceLines
+                      : []
+                  }
+                  fitTrigger={fitTrigger}
+                  onAddHorizontalLevel={handleAddHorizontalLevel}
+                  onMeasureChange={setMeasureSummary}
+                />
+              )}
+            </div>
+          </main>
+
+          {backtestReport ? (
+            <BacktestReportPanel
+              report={backtestReport}
+              pricePrecision={pricePrecision}
+              onClose={() => setBacktestReport(null)}
+            />
+          ) : null}
+        </div>
+
+        {isWatchlistOpen ? (
+          <aside
+            aria-label="Боковая панель терминала"
+            className="glass-panel fixed inset-y-2 right-2 z-40 flex w-72 flex-col overflow-hidden rounded-2xl border lg:static lg:z-auto lg:w-72"
+          >
+            {/* Unified Right Sidebar Tabs: Watchlist | Strategies | Backtest */}
+            <div className="flex items-center justify-between gap-1.5 border-b border-white/40 px-2 py-2 dark:border-white/10">
+              <div
+                className="glass-control grid flex-1 grid-cols-3 rounded-xl p-0.5"
+                role="tablist"
+                aria-label="Разделы боковой панели"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sidebarTab === 'watchlist'}
+                  onClick={() => setSidebarTab('watchlist')}
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition-all ${
+                    sidebarTab === 'watchlist'
+                      ? 'glass-active-pill'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  <Star className="h-3 w-3" />
+                  <span>Пары</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sidebarTab === 'strategies'}
+                  onClick={() => setSidebarTab('strategies')}
+                  data-testid="sidebar-tab-strategies"
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition-all ${
+                    sidebarTab === 'strategies'
+                      ? 'glass-active-pill'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  <Activity className="h-3 w-3" />
+                  <span>Стратегии</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sidebarTab === 'backtest'}
+                  onClick={() => setSidebarTab('backtest')}
+                  data-testid="sidebar-tab-backtest"
+                  className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition-all ${
+                    sidebarTab === 'backtest'
+                      ? 'glass-active-pill'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  <FlaskConical className="h-3 w-3" />
+                  <span>Бэктест</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsWatchlistOpen(false)}
+                aria-label="Скрыть боковую панель"
+                className="glass-control rounded-lg p-1 text-slate-600 lg:hidden dark:text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {sidebarTab === 'watchlist' ? (
+              <WatchlistPanel
+                items={watchlist}
+                activeMarket={prefs.market}
+                activeSymbol={prefs.symbol}
+                symbolLookup={symbolLookup}
+                onSelect={handleSelectSymbol}
+                onRemove={handleToggleWatchlist}
+                onOpenAdd={() => {
+                  setSelectorMarket(prefs.market);
+                  setIsMarketSelectorOpen(true);
+                }}
+                onCloseMobile={() => {
+                  if (window.innerWidth < 1024) setIsWatchlistOpen(false);
+                }}
+              />
+            ) : sidebarTab === 'strategies' ? (
+              <StrategyPanel
+                strategy={selectedStrategy}
+                params={strategyParams}
+                lifecycle={strategyLifecycle}
+                validationErrors={strategyValidationErrors}
+                intents={strategyIntents}
+                showOnChart={showStrategyOnChart}
+                isEvaluating={isEvaluatingStrategy}
+                evalError={strategyEvalError}
+                pricePrecision={pricePrecision}
+                onOpenPicker={() => setIsStrategyPickerOpen(true)}
+                onChangeParam={handleChangeStrategyParam}
+                onApplyPreset={handleApplyStrategyPreset}
+                onResetDefaults={handleResetStrategyDefaults}
+                onStart={() => setStrategyLifecycle('running')}
+                onPause={() => setStrategyLifecycle('paused')}
+                onStop={handleStopStrategy}
+                onToggleShowOnChart={() => setShowStrategyOnChart((v) => !v)}
+              />
+            ) : (
+              <BacktestPanel
+                strategy={selectedStrategy}
+                symbol={prefs.symbol}
+                marketLabel={marketLabel}
+                timeframe={prefs.timeframe}
+                candleLimit={backtestLimit}
+                config={backtestConfig}
+                marketSpecs={marketSpecs}
+                specsLoading={specsLoading}
+                isRunning={isBacktestRunning}
+                error={backtestError}
+                hasValidationErrors={strategyValidationErrors.length > 0}
+                onChangeLimit={setBacktestLimit}
+                onChangeConfig={setBacktestConfig}
+                onRun={handleRunBacktest}
+              />
+            )}
+
+            <div className="border-t border-white/40 px-3 py-2 text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
+              v0.3 · Бэктест · Реальные комиссии и фандинг
+            </div>
+          </aside>
+        ) : null}
+      </div>
+
+      <MarketSelector
+        isOpen={isMarketSelectorOpen}
+        markets={markets}
+        selectedMarket={selectorMarket}
+        selectedSymbol={prefs.symbol}
+        symbols={symbolsByMarket[selectorMarket] ?? []}
+        symbolsLoading={symbolsLoading}
+        symbolsError={symbolsError}
+        watchlistIds={watchlistIds}
+        onSelectMarket={(m) => setSelectorMarket(m)}
+        onSelectSymbol={handleSelectSymbol}
+        onToggleWatchlist={handleToggleWatchlist}
+        onClose={() => setIsMarketSelectorOpen(false)}
+      />
+
+      <StrategyPickerModal
+        isOpen={isStrategyPickerOpen}
+        strategies={strategies}
+        selectedStrategyId={selectedStrategyId}
+        onSelectStrategy={handleSelectStrategy}
+        onClose={() => setIsStrategyPickerOpen(false)}
+      />
+
+      <ChartSettingsModal
+        isOpen={isSettingsOpen}
+        settings={prefs.chartSettings}
+        onChange={handleChangeChartSettings}
+        onClose={() => setIsSettingsOpen(false)}
+      />
+    </div>
+  );
+}

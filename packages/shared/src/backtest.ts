@@ -1,0 +1,144 @@
+import type { MarketId, Timeframe } from './market.js';
+import type { StrategyIntent, StrategyOverlaySeries, StrategyPriceLine } from './strategy.js';
+
+export interface FundingRatePoint {
+  time: number; // Unix seconds (UTC)
+  rate: number; // Decimal rate, e.g. 0.0001 = 0.01%
+}
+
+export interface ExchangeFeeSchedule {
+  makerFeeBps: number; // e.g. 2 = 0.02%
+  takerFeeBps: number; // e.g. 5 = 0.05%
+  source: string;
+  isPublicBaseTier: boolean;
+}
+
+export interface MarketSpecsResponse {
+  market: MarketId;
+  symbol: string;
+  fees: ExchangeFeeSchedule;
+  latestFundingRate: FundingRatePoint | null;
+  tickSize: number;
+  stepSize: number;
+  minQty: number;
+  minNotional?: number;
+  fetchedAt: string;
+}
+
+export interface RiskLimits {
+  maxLeverage: number;
+  maxPositionSizePct: number;
+  maxDrawdownPct: number;
+}
+
+export interface BacktestExecutionConfig {
+  initialCapital: number; // USDT, default 100
+  positionSizePct: number; // % of current equity allocated as margin, e.g. 50
+  leverage: number; // 1..20
+  slippageBps: number; // e.g. 2 = 0.02%
+  makerFeeBpsOverride?: number;
+  takerFeeBpsOverride?: number;
+  useExchangeFunding: boolean;
+  riskLimits: RiskLimits;
+}
+
+export interface BacktestRequest {
+  strategyId: string;
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  limit: number; // 50..1000 candles
+  params: Record<string, number | string | boolean>;
+  execution: BacktestExecutionConfig;
+}
+
+export interface BacktestTrade {
+  id: string;
+  side: 'LONG' | 'SHORT';
+  entryTime: number; // Unix seconds (UTC)
+  exitTime: number; // Unix seconds (UTC)
+  entryPrice: number;
+  exitPrice: number;
+  quantity: number;
+  notional: number;
+  grossPnl: number;
+  feesPaid: number;
+  fundingPaid: number; // positive = cost paid, negative = rebate received
+  netPnl: number;
+  returnPct: number;
+  entryReason: string;
+  exitReason: string;
+}
+
+export interface EquityPoint {
+  time: number; // Unix seconds (UTC)
+  equity: number;
+  drawdownPct: number;
+}
+
+export interface DataGap {
+  fromTime: number;
+  toTime: number;
+  missingCandles: number;
+}
+
+export interface RiskRejection {
+  time: number;
+  action: string;
+  reason: string;
+}
+
+export interface BacktestMetrics {
+  initialCapital: number;
+  finalEquity: number;
+  grossPnl: number;
+  netPnl: number;
+  netPnlPct: number;
+  totalFees: number;
+  totalFunding: number;
+  maxDrawdown: number;
+  maxDrawdownPct: number;
+  totalTrades: number;
+  winningTrades: number;
+  losingTrades: number;
+  winRatePct: number;
+  profitFactor: number | null;
+}
+
+export interface BacktestSnapshot {
+  strategyId: string;
+  strategyVersion: string;
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  params: Record<string, number | string | boolean>;
+  executionModelVersion: string;
+  fillRule: 'next-candle-open';
+  fees: ExchangeFeeSchedule;
+  fundingSource: string;
+  fundingEventsUsed: number;
+  slippageBps: number;
+  leverage: number;
+  positionSizePct: number;
+  tickSize: number;
+  stepSize: number;
+  minQty: number;
+  minNotional?: number;
+  candlesCount: number;
+  fromTime: number | null;
+  toTime: number | null;
+  runAt: string;
+}
+
+export interface BacktestResponse {
+  snapshot: BacktestSnapshot;
+  metrics: BacktestMetrics;
+  trades: BacktestTrade[];
+  equityCurve: EquityPoint[];
+  dataGaps: DataGap[];
+  riskRejections: RiskRejection[];
+  assumptions: string[];
+  intents: StrategyIntent[];
+  overlays: StrategyOverlaySeries[];
+  priceLines: StrategyPriceLine[];
+}

@@ -1,0 +1,442 @@
+import {
+  TIMEFRAME_MS,
+  normalizeCandles,
+  type BacktestExecutionConfig,
+  type BacktestMetrics,
+  type BacktestResponse,
+  type BacktestTrade,
+  type Candle,
+  type DataGap,
+  type EquityPoint,
+  type ExchangeFeeSchedule,
+  type FundingRatePoint,
+  type MarketId,
+  type RiskRejection,
+  type StrategyIntent,
+  type Timeframe,
+} from '@ots/shared';
+import type { StrategyImplementation } from '../strategy-catalog/types.js';
+
+export interface RunBacktestInput {
+  strategy: StrategyImplementation;
+  params: Record<string, number | string | boolean>;
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  candles: readonly Candle[];
+  fundingHistory: readonly FundingRatePoint[];
+  fundingSource: string;
+  fees: ExchangeFeeSchedule;
+  symbolRules: {
+    tickSize: number;
+    stepSize: number;
+    minQty: number;
+    minNotional?: number;
+  };
+  execution: BacktestExecutionConfig;
+}
+
+interface OpenPosition {
+  side: 'LONG' | 'SHORT';
+  entryTime: number;
+  entryPrice: number;
+  quantity: number;
+  notional: number;
+  entryFee: number;
+  fundingPaid: number;
+  entryReason: string;
+}
+
+function roundToTick(price: number, tickSize: number): number {
+  if (!Number.isFinite(tickSize) || tickSize <= 0) return price;
+  return Math.round(price / tickSize) * tickSize;
+}
+
+function floorToStep(qty: number, stepSize: number): number {
+  if (!Number.isFinite(stepSize) || stepSize <= 0) return qty;
+  const steps = Math.floor((qty + 1e-12) / stepSize);
+  return Number((steps * stepSize).toFixed(10));
+}
+
+function detectDataGaps(candles: readonly Candle[], timeframe: Timeframe): DataGap[] {
+  const expectedStepSec = TIMEFRAME_MS[timeframe] / 1000;
+  const gaps: DataGap[] = [];
+  for (let i = 1; i < candles.length; i++) {
+    const prev = candles[i - 1]!.time;
+    const curr = candles[i]!.time;
+    const diff = curr - prev;
+    if (diff > expectedStepSec * 1.5) {
+      gaps.push({
+        fromTime: prev,
+        toTime: curr,
+        missingCandles: Math.max(1, Math.round(diff / expectedStepSec) - 1),
+      });
+    }
+  }
+  return gaps;
+}
+
+export function runBacktest(input: RunBacktestInput): BacktestResponse {
+  const candles = normalizeCandles(input.candles);
+  const dataGaps = detectDataGaps(candles, input.timeframe);
+  const strategyOutput = input.strategy.evaluate(candles, input.params);
+
+  const effectiveTakerFeeBps = input.execution.takerFeeBpsOverride ?? input.fees.takerFeeBps;
+  const effectiveMakerFeeBps = input.execution.makerFeeBpsOverride ?? input.fees.makerFeeBps;
+  const feeScheduleUsed: ExchangeFeeSchedule = {
+    makerFeeBps: effectiveMakerFeeBps,
+    takerFeeBps: effectiveTakerFeeBps,
+    source:
+      input.execution.takerFeeBpsOverride !== undefined ||
+      input.execution.makerFeeBpsOverride !== undefined
+        ? 'Пользовательская переопределённая сетка комиссий'
+        : input.fees.source,
+    isPublicBaseTier:
+      input.execution.takerFeeBpsOverride === undefined &&
+      input.execution.makerFeeBpsOverride === undefined &&
+      input.fees.isPublicBaseTier,
+  };
+
+  // Map intents by candle open time so signal on candle[i] close executes strictly on candle[i+1] open
+  const intentsByTime = new Map<number, StrategyIntent>();
+  for (const intent of strategyOutput.intents) {
+    intentsByTime.set(intent.candleTime, intent);
+  }
+
+  const sortedFunding = input.execution.useExchangeFunding
+    ? [...input.fundingHistory].sort((a, b) => a.time - b.time)
+    : [];
+
+  let cash = input.execution.initialCapital;
+  let peakEquity = cash;
+  let maxDrawdown = 0;
+  let maxDrawdownPct = 0;
+  let totalFees = 0;
+  let totalFunding = 0;
+  const posState: { current: OpenPosition | null } = { current: null };
+  let fundingCursor = 0;
+  let fundingEventsUsed = 0;
+
+  const trades: BacktestTrade[] = [];
+  const equityCurve: EquityPoint[] = [];
+  const riskRejections: RiskRejection[] = [];
+
+  const applySlippage = (rawPrice: number, side: 'BUY' | 'SELL'): number => {
+    const slip = input.execution.slippageBps / 10_000;
+    const adjusted = side === 'BUY' ? rawPrice * (1 + slip) : rawPrice * (1 - slip);
+    return roundToTick(adjusted, input.symbolRules.tickSize);
+  };
+
+  const closeOpenPosition = (exitTime: number, rawExitPrice: number, exitReason: string) => {
+    const openPos = posState.current;
+    if (!openPos) return;
+    const closeSide = openPos.side === 'LONG' ? 'SELL' : 'BUY';
+    const exitPrice = applySlippage(rawExitPrice, closeSide);
+    const exitNotional = openPos.quantity * exitPrice;
+    const exitFee = exitNotional * (effectiveTakerFeeBps / 10_000);
+
+    const grossPnl =
+      openPos.side === 'LONG'
+        ? (exitPrice - openPos.entryPrice) * openPos.quantity
+        : (openPos.entryPrice - exitPrice) * openPos.quantity;
+
+    cash += grossPnl - exitFee;
+    totalFees += exitFee;
+
+    const feesPaid = openPos.entryFee + exitFee;
+    const netPnl = grossPnl - feesPaid - openPos.fundingPaid;
+    const marginUsed = openPos.notional / Math.max(input.execution.leverage, 1);
+    const returnPct = marginUsed > 0 ? (netPnl / marginUsed) * 100 : 0;
+
+    trades.push({
+      id: `trade-${trades.length + 1}`,
+      side: openPos.side,
+      entryTime: openPos.entryTime,
+      exitTime,
+      entryPrice: openPos.entryPrice,
+      exitPrice,
+      quantity: openPos.quantity,
+      notional: openPos.notional,
+      grossPnl: Number(grossPnl.toFixed(6)),
+      feesPaid: Number(feesPaid.toFixed(6)),
+      fundingPaid: Number(openPos.fundingPaid.toFixed(6)),
+      netPnl: Number(netPnl.toFixed(6)),
+      returnPct: Number(returnPct.toFixed(2)),
+      entryReason: openPos.entryReason,
+      exitReason,
+    });
+
+    posState.current = null;
+  };
+
+  const tryOpenPosition = (
+    side: 'LONG' | 'SHORT',
+    entryTime: number,
+    rawEntryPrice: number,
+    reason: string,
+    currentDrawdownPct: number,
+  ) => {
+    // Risk Manager checks (cannot be bypassed by any strategy)
+    if (input.execution.leverage > input.execution.riskLimits.maxLeverage) {
+      riskRejections.push({
+        time: entryTime,
+        action: `ENTER_${side}`,
+        reason: `Плечо ${input.execution.leverage}x превышает лимит риска ${input.execution.riskLimits.maxLeverage}x`,
+      });
+      return;
+    }
+
+    if (input.execution.positionSizePct > input.execution.riskLimits.maxPositionSizePct) {
+      riskRejections.push({
+        time: entryTime,
+        action: `ENTER_${side}`,
+        reason: `Размер позиции ${input.execution.positionSizePct}% превышает лимит риска ${input.execution.riskLimits.maxPositionSizePct}%`,
+      });
+      return;
+    }
+
+    if (currentDrawdownPct >= input.execution.riskLimits.maxDrawdownPct) {
+      riskRejections.push({
+        time: entryTime,
+        action: `ENTER_${side}`,
+        reason: `Достигнут лимит максимальной просадки (${currentDrawdownPct.toFixed(1)}% >= ${input.execution.riskLimits.maxDrawdownPct}%)`,
+      });
+      return;
+    }
+
+    if (cash <= 0) {
+      riskRejections.push({
+        time: entryTime,
+        action: `ENTER_${side}`,
+        reason: 'Недостаточно средств на счёте (депозит исчерпан)',
+      });
+      return;
+    }
+
+    const entryFillPrice = applySlippage(rawEntryPrice, side === 'LONG' ? 'BUY' : 'SELL');
+    if (entryFillPrice <= 0) return;
+
+    const margin = cash * (input.execution.positionSizePct / 100);
+    const targetNotional = margin * input.execution.leverage;
+    const rawQty = targetNotional / entryFillPrice;
+    const quantity = floorToStep(rawQty, input.symbolRules.stepSize);
+
+    if (quantity < input.symbolRules.minQty) {
+      riskRejections.push({
+        time: entryTime,
+        action: `ENTER_${side}`,
+        reason: `Расчётный объём ${quantity} меньше минимального лота биржи (${input.symbolRules.minQty}) — увеличьте депозит, долю позиции или плечо`,
+      });
+      return;
+    }
+
+    const notional = quantity * entryFillPrice;
+    const minNotional = input.symbolRules.minNotional ?? 0;
+    if (minNotional > 0 && notional < minNotional) {
+      riskRejections.push({
+        time: entryTime,
+        action: `ENTER_${side}`,
+        reason: `Объём ордера $${notional.toFixed(2)} меньше minNotional биржи ($${minNotional})`,
+      });
+      return;
+    }
+
+    const entryFee = notional * (effectiveTakerFeeBps / 10_000);
+    cash -= entryFee;
+    totalFees += entryFee;
+
+    posState.current = {
+      side,
+      entryTime,
+      entryPrice: entryFillPrice,
+      quantity,
+      notional,
+      entryFee,
+      fundingPaid: 0,
+      entryReason: reason,
+    };
+  };
+
+  let pendingIntent: StrategyIntent | null = null;
+
+  for (let i = 0; i < candles.length; i++) {
+    const candle = candles[i]!;
+
+    // 1. Execute intent emitted on previous candle close strictly at current candle open (no look-ahead!)
+    if (pendingIntent) {
+      const posBefore = posState.current;
+      const currentEquityBeforeExec = posBefore
+        ? cash +
+          (posBefore.side === 'LONG'
+            ? (candle.open - posBefore.entryPrice) * posBefore.quantity
+            : (posBefore.entryPrice - candle.open) * posBefore.quantity)
+        : cash;
+      const currDdPct =
+        peakEquity > 0 ? Math.max(0, ((peakEquity - currentEquityBeforeExec) / peakEquity) * 100) : 0;
+
+      if (pendingIntent.action === 'ENTER_LONG') {
+        if (posState.current?.side === 'SHORT') {
+          closeOpenPosition(candle.time, candle.open, `Реверс в Long: ${pendingIntent.reason}`);
+        }
+        if (!posState.current) {
+          tryOpenPosition('LONG', candle.time, candle.open, pendingIntent.reason, currDdPct);
+        }
+      } else if (pendingIntent.action === 'ENTER_SHORT') {
+        if (posState.current?.side === 'LONG') {
+          closeOpenPosition(candle.time, candle.open, `Реверс в Short: ${pendingIntent.reason}`);
+        }
+        if (!posState.current) {
+          tryOpenPosition('SHORT', candle.time, candle.open, pendingIntent.reason, currDdPct);
+        }
+      } else if (pendingIntent.action === 'EXIT_LONG' && posState.current?.side === 'LONG') {
+        closeOpenPosition(candle.time, candle.open, pendingIntent.reason);
+      } else if (pendingIntent.action === 'EXIT_SHORT' && posState.current?.side === 'SHORT') {
+        closeOpenPosition(candle.time, candle.open, pendingIntent.reason);
+      }
+
+      pendingIntent = null;
+    }
+
+    // 2. Apply real exchange historical funding events occurring up to candle close
+    const candleEndSec = candle.time + TIMEFRAME_MS[input.timeframe] / 1000;
+    while (fundingCursor < sortedFunding.length && sortedFunding[fundingCursor]!.time <= candleEndSec) {
+      const fp = sortedFunding[fundingCursor]!;
+      fundingCursor += 1;
+      const activePos = posState.current;
+      if (fp.time >= candle.time && activePos) {
+        const positionNotional = activePos.quantity * candle.close;
+        // Positive funding rate: Long pays Short; negative rate: Short pays Long
+        const fundingCost =
+          positionNotional * fp.rate * (activePos.side === 'LONG' ? 1 : -1);
+        cash -= fundingCost;
+        activePos.fundingPaid += fundingCost;
+        totalFunding += fundingCost;
+        fundingEventsUsed += 1;
+      }
+    }
+
+    // 3. Mark-to-market equity & drawdown
+    const mtmPos = posState.current;
+    const unrealizedPnl = mtmPos
+      ? mtmPos.side === 'LONG'
+        ? (candle.close - mtmPos.entryPrice) * mtmPos.quantity
+        : (mtmPos.entryPrice - candle.close) * mtmPos.quantity
+      : 0;
+    const equity = cash + unrealizedPnl;
+    if (equity > peakEquity) peakEquity = equity;
+    const dd = Math.max(0, peakEquity - equity);
+    const ddPct = peakEquity > 0 ? (dd / peakEquity) * 100 : 0;
+    if (dd > maxDrawdown) maxDrawdown = dd;
+    if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
+
+    equityCurve.push({
+      time: candle.time,
+      equity: Number(equity.toFixed(4)),
+      drawdownPct: Number(ddPct.toFixed(2)),
+    });
+
+    // 4. Queue any strategy intent emitted on this candle's close for NEXT candle open
+    const signalOnClose = intentsByTime.get(candle.time);
+    if (signalOnClose) {
+      pendingIntent = signalOnClose;
+    }
+  }
+
+  // Close remaining open position at the final candle close so metrics reflect realized PnL
+  if (posState.current && candles.length > 0) {
+    const lastCandle = candles[candles.length - 1]!;
+    closeOpenPosition(
+      lastCandle.time,
+      lastCandle.close,
+      'Закрытие открытой позиции в конце периода бэктеста',
+    );
+    const lastEq = equityCurve[equityCurve.length - 1];
+    if (lastEq) {
+      lastEq.equity = Number(cash.toFixed(4));
+    }
+  }
+
+  const finalEquity = Number(cash.toFixed(4));
+  const netPnl = Number((finalEquity - input.execution.initialCapital).toFixed(4));
+  const netPnlPct =
+    input.execution.initialCapital > 0
+      ? Number(((netPnl / input.execution.initialCapital) * 100).toFixed(2))
+      : 0;
+  const grossPnl = Number(trades.reduce((acc, t) => acc + t.grossPnl, 0).toFixed(4));
+  const winningTrades = trades.filter((t) => t.netPnl > 0);
+  const losingTrades = trades.filter((t) => t.netPnl <= 0);
+  const winRatePct =
+    trades.length > 0 ? Number(((winningTrades.length / trades.length) * 100).toFixed(2)) : 0;
+
+  const grossWins = winningTrades.reduce((acc, t) => acc + t.netPnl, 0);
+  const grossLosses = Math.abs(losingTrades.reduce((acc, t) => acc + t.netPnl, 0));
+  const profitFactor =
+    grossLosses > 0
+      ? Number((grossWins / grossLosses).toFixed(2))
+      : grossWins > 0
+        ? null
+        : 0;
+
+  const metrics: BacktestMetrics = {
+    initialCapital: input.execution.initialCapital,
+    finalEquity,
+    grossPnl,
+    netPnl,
+    netPnlPct,
+    totalFees: Number(totalFees.toFixed(4)),
+    totalFunding: Number(totalFunding.toFixed(4)),
+    maxDrawdown: Number(maxDrawdown.toFixed(4)),
+    maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
+    totalTrades: trades.length,
+    winningTrades: winningTrades.length,
+    losingTrades: losingTrades.length,
+    winRatePct,
+    profitFactor,
+  };
+
+  const assumptions: string[] = [
+    'Исполнение сигналов строго по открытию следующей свечи (next-candle-open) — исключён look-ahead bias.',
+    `Комиссии: Taker ${(effectiveTakerFeeBps / 100).toFixed(3)}% / Maker ${(effectiveMakerFeeBps / 100).toFixed(3)}% (${feeScheduleUsed.source}).`,
+    `Фандинг: ${input.fundingSource} (применено событий: ${fundingEventsUsed}).`,
+    `Проскальзывание: ${(input.execution.slippageBps / 100).toFixed(3)}% в неблагоприятную сторону с округлением по tickSize (${input.symbolRules.tickSize}) и stepSize (${input.symbolRules.stepSize}).`,
+    'Симуляция на исторических свечах не учитывает глубину стакана, очередь заявок, частичные исполнения и сетевую задержку реальной биржи.',
+  ];
+
+  return {
+    snapshot: {
+      strategyId: input.strategy.meta.id,
+      strategyVersion: input.strategy.meta.version,
+      market: input.market,
+      symbol: input.symbol,
+      timeframe: input.timeframe,
+      params: input.params,
+      executionModelVersion: '1.0.0',
+      fillRule: 'next-candle-open',
+      fees: feeScheduleUsed,
+      fundingSource: input.fundingSource,
+      fundingEventsUsed,
+      slippageBps: input.execution.slippageBps,
+      leverage: input.execution.leverage,
+      positionSizePct: input.execution.positionSizePct,
+      tickSize: input.symbolRules.tickSize,
+      stepSize: input.symbolRules.stepSize,
+      minQty: input.symbolRules.minQty,
+      ...(input.symbolRules.minNotional !== undefined
+        ? { minNotional: input.symbolRules.minNotional }
+        : {}),
+      candlesCount: candles.length,
+      fromTime: candles[0]?.time ?? null,
+      toTime: candles[candles.length - 1]?.time ?? null,
+      runAt: new Date().toISOString(),
+    },
+    metrics,
+    trades,
+    equityCurve,
+    dataGaps,
+    riskRejections,
+    assumptions,
+    intents: strategyOutput.intents,
+    overlays: strategyOutput.overlays,
+    priceLines: strategyOutput.priceLines ?? [],
+  };
+}

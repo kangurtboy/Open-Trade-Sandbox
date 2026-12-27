@@ -1,0 +1,41 @@
+{
+  "name": "open-trade-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Automation-first algorithmic trading platform and strategy sandbox",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "packages/shared",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "npm --workspace=@ots/server run dev",
+    "dev:web": "npm --workspace=@ots/web run dev",
+    "build": "npm --workspace=@ots/shared run build && npm --workspace=@ots/server run build && npm --workspace=@ots/web run build",
+    "typecheck": "npm --workspace=@ots/shared run typecheck && npm --workspace=@ots/server run typecheck && npm --workspace=@ots/web run typecheck",
+    "test": "npm --workspace=@ots/shared run test && npm --workspace=@ots/server run test && npm --workspace=@ots/web run test",
+    "qa:api": "node scripts/qa-api.mjs",
+    "qa:ui": "node scripts/qa-ui.mjs",
+    "verify": "npm run lint && npm run typecheck && npm run test && npm run build && npm run qa:api",
+    "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\" \"apps/*/src/**/*.{ts,tsx}\"",
+    "format": "prettier --write \"packages/*/src/**/*.{ts,tsx}\" \"apps/*/src/**/*.{ts,tsx}\" \"*.json\"",
+    "format:check": "prettier --check \"packages/*/src/**/*.{ts,tsx}\" \"apps/*/src/**/*.{ts,tsx}\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "eslint": "^9.18.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.14.0",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0",
+    "vitest": "^3.0.4"
+  }
+}

@@ -1,0 +1,282 @@
+import type {
+  BacktestExecutionConfig,
+  MarketSpecsResponse,
+  StrategyDefinitionMeta,
+} from '@ots/shared';
+import { FlaskConical, Play } from 'lucide-react';
+
+interface BacktestPanelProps {
+  strategy: StrategyDefinitionMeta | null;
+  symbol: string;
+  marketLabel: string;
+  timeframe: string;
+  candleLimit: number;
+  config: BacktestExecutionConfig;
+  marketSpecs: MarketSpecsResponse | null;
+  specsLoading: boolean;
+  isRunning: boolean;
+  error: string | null;
+  hasValidationErrors: boolean;
+  onChangeLimit: (limit: number) => void;
+  onChangeConfig: (next: BacktestExecutionConfig) => void;
+  onRun: () => void;
+}
+
+export function BacktestPanel({
+  strategy,
+  symbol,
+  marketLabel,
+  timeframe,
+  candleLimit,
+  config,
+  marketSpecs,
+  specsLoading,
+  isRunning,
+  error,
+  hasValidationErrors,
+  onChangeLimit,
+  onChangeConfig,
+  onRun,
+}: BacktestPanelProps) {
+  const takerPct = marketSpecs ? (marketSpecs.fees.takerFeeBps / 100).toFixed(3) : '—';
+  const makerPct = marketSpecs ? (marketSpecs.fees.makerFeeBps / 100).toFixed(3) : '—';
+  const fundingPct =
+    marketSpecs?.latestFundingRate !== null && marketSpecs?.latestFundingRate !== undefined
+      ? `${(marketSpecs.latestFundingRate.rate * 100).toFixed(4)}%`
+      : '—';
+
+  return (
+    <div className="flex flex-1 flex-col overflow-y-auto p-2.5 text-xs">
+      {/* Context summary */}
+      <div className="glass-control rounded-xl p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold text-slate-900 dark:text-white">
+            {strategy?.name ?? 'Выберите стратегию'}
+          </span>
+          <span className="font-mono text-[10px] text-slate-500">{timeframe}</span>
+        </div>
+        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+          {symbol} · {marketLabel}
+        </div>
+      </div>
+
+      {/* Live exchange fee & funding card */}
+      <div className="mt-2.5 rounded-xl border border-slate-900/10 bg-white/35 p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Данные биржи ({symbol})
+          </span>
+          {specsLoading ? <span className="text-[10px] text-slate-400">Загрузка…</span> : null}
+        </div>
+        <div className="space-y-1 font-mono text-[11px]">
+          <div className="flex justify-between">
+            <span className="text-slate-500">Комиссия Maker / Taker</span>
+            <span className="text-slate-800 dark:text-slate-200">
+              {makerPct}% / {takerPct}%
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500">Тек. фандинг (8ч)</span>
+            <span className="text-slate-800 dark:text-slate-200">{fundingPct}</span>
+          </div>
+          {marketSpecs ? (
+            <div className="flex justify-between">
+              <span className="text-slate-500">Мин. лот / Шаг</span>
+              <span className="text-slate-800 dark:text-slate-200">
+                {marketSpecs.minQty} / {marketSpecs.stepSize}
+              </span>
+            </div>
+          ) : null}
+        </div>
+        {marketSpecs ? (
+          <div className="mt-1.5 text-[10px] text-slate-400">{marketSpecs.fees.source}</div>
+        ) : null}
+      </div>
+
+      {/* Execution parameters */}
+      <div className="mt-3 space-y-2.5">
+        <div className="space-y-1">
+          <label
+            htmlFor="bt-capital"
+            className="flex justify-between text-[11px] font-medium text-slate-700 dark:text-slate-300"
+          >
+            <span>Стартовый депозит (USDT)</span>
+          </label>
+          <input
+            id="bt-capital"
+            type="number"
+            min={10}
+            max={10000000}
+            step={10}
+            value={config.initialCapital}
+            onChange={(e) =>
+              onChangeConfig({ ...config, initialCapital: Math.max(1, Number(e.target.value)) })
+            }
+            className="glass-control w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none dark:text-white"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <label
+              htmlFor="bt-pos-size"
+              className="text-[11px] font-medium text-slate-700 dark:text-slate-300"
+            >
+              Позиция (%)
+            </label>
+            <input
+              id="bt-pos-size"
+              type="number"
+              min={1}
+              max={100}
+              step={5}
+              value={config.positionSizePct}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  positionSizePct: Math.min(100, Math.max(1, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none dark:text-white"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="bt-leverage"
+              className="text-[11px] font-medium text-slate-700 dark:text-slate-300"
+            >
+              Плечо (x)
+            </label>
+            <input
+              id="bt-leverage"
+              type="number"
+              min={1}
+              max={20}
+              step={1}
+              value={config.leverage}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  leverage: Math.min(20, Math.max(1, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none dark:text-white"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <label
+              htmlFor="bt-candles"
+              className="text-[11px] font-medium text-slate-700 dark:text-slate-300"
+            >
+              Глубина (свечей)
+            </label>
+            <select
+              id="bt-candles"
+              value={candleLimit}
+              onChange={(e) => onChangeLimit(Number(e.target.value))}
+              className="glass-control w-full rounded-lg px-2 py-1.5 font-mono text-xs text-slate-900 outline-none dark:bg-slate-900 dark:text-white"
+            >
+              <option value={150}>150</option>
+              <option value={300}>300</option>
+              <option value={500}>500</option>
+              <option value={1000}>1000</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="bt-slippage"
+              className="text-[11px] font-medium text-slate-700 dark:text-slate-300"
+            >
+              Проскальз. (bps)
+            </label>
+            <input
+              id="bt-slippage"
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              value={config.slippageBps}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  slippageBps: Math.max(0, Number(e.target.value)),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none dark:text-white"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="bt-max-dd"
+            className="text-[11px] font-medium text-slate-700 dark:text-slate-300"
+          >
+            Стоп по макс. просадке (%)
+          </label>
+          <input
+            id="bt-max-dd"
+            type="number"
+            min={5}
+            max={100}
+            step={5}
+            value={config.riskLimits.maxDrawdownPct}
+            onChange={(e) =>
+              onChangeConfig({
+                ...config,
+                riskLimits: {
+                  ...config.riskLimits,
+                  maxDrawdownPct: Math.min(100, Math.max(5, Number(e.target.value))),
+                },
+              })
+            }
+            className="glass-control w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none dark:text-white"
+          />
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between gap-2 pt-1">
+          <span className="text-[11px] text-slate-700 dark:text-slate-300">
+            Реальный исторический фандинг биржи
+          </span>
+          <input
+            type="checkbox"
+            checked={config.useExchangeFunding}
+            onChange={(e) => onChangeConfig({ ...config, useExchangeFunding: e.target.checked })}
+            className="h-4 w-4 accent-slate-700 dark:accent-slate-300"
+          />
+        </label>
+      </div>
+
+      {error ? (
+        <div className="mt-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-600 dark:text-rose-300">
+          {error}
+        </div>
+      ) : null}
+
+      <button
+        type="button"
+        onClick={onRun}
+        disabled={!strategy || isRunning || hasValidationErrors}
+        data-testid="run-backtest-btn"
+        className="glass-active-pill mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-40"
+      >
+        {isRunning ? (
+          <>
+            <FlaskConical className="h-4 w-4 animate-pulse" />
+            <span>Выполняется бэктест…</span>
+          </>
+        ) : (
+          <>
+            <Play className="h-3.5 w-3.5" />
+            <span>Запустить бэктест</span>
+          </>
+        )}
+      </button>
+    </div>
+  );
+}

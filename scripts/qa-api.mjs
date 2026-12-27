@@ -1,0 +1,155 @@
+import { spawn } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+const PORT = 3101;
+const BASE_URL = `http://127.0.0.1:${PORT}/api/v1`;
+const REPORT_DIR = resolve(process.cwd(), 'qa-reports');
+const REPORT_PATH = resolve(REPORT_DIR, 'api-report.json');
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function waitForServer(url, timeoutMs = 10_000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return true;
+    } catch {
+      // retry
+    }
+    await sleep(250);
+  }
+  return false;
+}
+
+async function runCheck(name, fn) {
+  const startedAt = Date.now();
+  try {
+    const details = await fn();
+    return { name, status: 'pass', durationMs: Date.now() - startedAt, details };
+  } catch (error) {
+    return {
+      name,
+      status: 'fail',
+      durationMs: Date.now() - startedAt,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+async function main() {
+  await mkdir(REPORT_DIR, { recursive: true });
+
+  const server = spawn(process.execPath, ['apps/server/dist/index.js'], {
+    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  const checks = [];
+
+  try {
+    const ready = await waitForServer(`${BASE_URL}/health`);
+    if (!ready) {
+      throw new Error(`API server failed to start on port ${PORT}`);
+    }
+
+    checks.push(
+      await runCheck('GET /health', async () => {
+        const res = await fetch(`${BASE_URL}/health`);
+        if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
+        const json = await res.json();
+        if (json.status !== 'ok') throw new Error('status !== ok');
+        return { markets: json.markets };
+      }),
+    );
+
+    checks.push(
+      await runCheck('GET /markets', async () => {
+        const res = await fetch(`${BASE_URL}/markets`);
+        if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
+        const json = await res.json();
+        if (!Array.isArray(json.markets) || json.markets.length < 2) {
+          throw new Error('Expected at least 2 futures markets');
+        }
+        return { count: json.markets.length };
+      }),
+    );
+
+    for (const market of ['binance-futures', 'bybit-futures']) {
+      checks.push(
+        await runCheck(`GET /symbols (${market})`, async () => {
+          const res = await fetch(`${BASE_URL}/symbols?market=${market}`);
+          if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
+          const json = await res.json();
+          if (!Array.isArray(json.symbols) || json.symbols.length === 0) {
+            throw new Error('Empty symbols list');
+          }
+          return { count: json.symbols.length, topSymbol: json.symbols[0]?.symbol };
+        }),
+      );
+
+      checks.push(
+        await runCheck(`GET /candles (${market} BTCUSDT 1h)`, async () => {
+          const res = await fetch(
+            `${BASE_URL}/candles?market=${market}&symbol=BTCUSDT&timeframe=1h&limit=20`,
+          );
+          if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
+          const json = await res.json();
+          if (!Array.isArray(json.candles) || json.candles.length < 5) {
+            throw new Error('Too few candles returned');
+          }
+          for (let i = 1; i < json.candles.length; i++) {
+            if (json.candles[i].time <= json.candles[i - 1].time) {
+              throw new Error('Candles are not strictly ascending by time');
+            }
+          }
+          const last = json.candles[json.candles.length - 1];
+          return { count: json.candles.length, lastClose: last.close, lastTime: last.time };
+        }),
+      );
+    }
+
+    checks.push(
+      await runCheck('Validation error on invalid market/timeframe', async () => {
+        const badMarket = await fetch(`${BASE_URL}/candles?market=invalid&symbol=BTCUSDT`);
+        const badTf = await fetch(
+          `${BASE_URL}/candles?market=binance-futures&symbol=BTCUSDT&timeframe=99m`,
+        );
+        if (badMarket.status !== 400 || badTf.status !== 400) {
+          throw new Error(`Expected 400/400, got ${badMarket.status}/${badTf.status}`);
+        }
+        return { badMarketStatus: badMarket.status, badTfStatus: badTf.status };
+      }),
+    );
+  } finally {
+    if (!server.killed) {
+      server.kill('SIGTERM');
+    }
+  }
+
+  const passed = checks.filter((c) => c.status === 'pass').length;
+  const failed = checks.filter((c) => c.status === 'fail').length;
+  const report = {
+    timestamp: new Date().toISOString(),
+    summary: { total: checks.length, passed, failed },
+    checks,
+  };
+
+  await writeFile(REPORT_PATH, JSON.stringify(report, null, 2), 'utf8');
+  console.log(`API QA complete: ${passed}/${checks.length} passed. Report: ${REPORT_PATH}`);
+  for (const c of checks) {
+    console.log(
+      `  [${c.status.toUpperCase()}] ${c.name} (${c.durationMs}ms)${c.error ? ` — ${c.error}` : ''}`,
+    );
+  }
+
+  if (failed > 0) process.exit(1);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

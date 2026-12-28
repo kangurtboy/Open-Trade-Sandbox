@@ -142,3 +142,70 @@ export interface BacktestResponse {
   overlays: StrategyOverlaySeries[];
   priceLines: StrategyPriceLine[];
 }
+
+export interface BacktestCompareEntry {
+  strategyId: string;
+  label?: string;
+  params?: Record<string, number | string | boolean>;
+}
+
+export interface BacktestCompareRequest {
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  limit: number;
+  execution: BacktestExecutionConfig;
+  strategies?: BacktestCompareEntry[];
+}
+
+export interface BacktestCompareRow {
+  strategyId: string;
+  strategyName: string;
+  strategyVersion: string;
+  label: string;
+  params: Record<string, number | string | boolean>;
+  metrics: BacktestMetrics;
+  riskRejectionsCount: number;
+}
+
+export interface BacktestCompareResponse {
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  candlesCount: number;
+  fundingSource: string;
+  results: BacktestCompareRow[];
+  runAt: string;
+}
+
+export interface ParameterSweepRequest {
+  strategyId: string;
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  limit: number;
+  baseParams: Record<string, number | string | boolean>;
+  paramKey: string;
+  values: number[];
+  execution: BacktestExecutionConfig;
+}
+
+export interface ParameterSweepRow {
+  paramKey: string;
+  paramValue: number;
+  params: Record<string, number | string | boolean>;
+  metrics: BacktestMetrics;
+  riskRejectionsCount: number;
+}
+
+export interface ParameterSweepResponse {
+  strategyId: string;
+  strategyName: string;
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  candlesCount: number;
+  paramKey: string;
+  results: ParameterSweepRow[];
+  runAt: string;
+}

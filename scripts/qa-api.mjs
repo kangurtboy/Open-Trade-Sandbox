@@ -182,6 +182,62 @@ async function main() {
         };
       }),
     );
+
+    checks.push(
+      await runCheck('Backtest Compare (all 4 strategies) & Parameter Sweep', async () => {
+        const exec = {
+          initialCapital: 100,
+          positionSizePct: 50,
+          leverage: 5,
+          slippageBps: 2,
+          useExchangeFunding: true,
+          riskLimits: { maxLeverage: 20, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+        };
+
+        const cmpRes = await fetch(`${BASE_URL}/backtests/compare`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            market: 'binance-futures',
+            symbol: 'BTCUSDT',
+            timeframe: '1h',
+            limit: 150,
+            execution: exec,
+          }),
+        });
+        if (cmpRes.status !== 200) throw new Error(`compare returned ${cmpRes.status}`);
+        const cmp = await cmpRes.json();
+        if (!Array.isArray(cmp.results) || cmp.results.length !== 4) {
+          throw new Error(`Expected 4 strategy results, got ${cmp.results?.length}`);
+        }
+
+        const swRes = await fetch(`${BASE_URL}/backtests/sweep`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            strategyId: 'ema-crossover',
+            market: 'binance-futures',
+            symbol: 'BTCUSDT',
+            timeframe: '1h',
+            limit: 150,
+            baseParams: { slowPeriod: 21, direction: 'both' },
+            paramKey: 'fastPeriod',
+            values: [5, 9, 12],
+            execution: exec,
+          }),
+        });
+        if (swRes.status !== 200) throw new Error(`sweep returned ${swRes.status}`);
+        const sw = await swRes.json();
+        if (!Array.isArray(sw.results) || sw.results.length !== 3) {
+          throw new Error(`Expected 3 sweep rows, got ${sw.results?.length}`);
+        }
+
+        return {
+          topStrategy: cmp.results[0]?.strategyId,
+          bestFastPeriod: sw.results[0]?.paramValue,
+        };
+      }),
+    );
   } finally {
     if (!server.killed) {
       server.kill('SIGTERM');

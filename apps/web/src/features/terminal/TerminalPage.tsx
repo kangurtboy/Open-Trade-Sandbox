@@ -45,9 +45,17 @@ import {
 import {
   loadHorizontalLevels,
   loadPreferences,
+  loadPriceAlerts,
+  loadWorkspaceLayout,
   saveHorizontalLevels,
   savePreferences,
+  savePriceAlerts,
+  saveWorkspaceLayout,
+  type PriceAlert,
+  type WorkspaceLayout,
 } from '../../storage/localSettings';
+import { AlertsModal } from '../alerts/AlertsModal';
+import { BacktestCompareModal } from '../backtesting/BacktestCompareModal';
 import { BacktestPanel } from '../backtesting/BacktestPanel';
 import { BacktestReportPanel } from '../backtesting/BacktestReportPanel';
 import { PaperMonitorPanel } from '../paper-trading/PaperMonitorPanel';
@@ -59,7 +67,9 @@ import { CandlestickChart } from './components/CandlestickChart';
 import { ChartSettingsModal } from './components/ChartSettingsModal';
 import { ChartToolbar } from './components/ChartToolbar';
 import { MarketSelector } from './components/MarketSelector';
+import { SecondaryChartPane } from './components/SecondaryChartPane';
 import { TerminalHeader } from './components/TerminalHeader';
+import { computeIndicatorOverlays, type IndicatorId } from './indicators';
 import type {
   ChartSettings,
   ConnectionStatus,
@@ -180,6 +190,13 @@ export function TerminalPage() {
   const [isPaperBusy, setIsPaperBusy] = useState(false);
   const [paperError, setPaperError] = useState<string | null>(null);
   const [showPaperMonitor, setShowPaperMonitor] = useState(false);
+
+  // Advanced Terminal state (Phase 5): indicators, split-chart workspace, alerts, compare/sweep modal
+  const [workspace, setWorkspace] = useState<WorkspaceLayout>(() => loadWorkspaceLayout());
+  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>(() => loadPriceAlerts());
+  const [triggeredToast, setTriggeredToast] = useState<string | null>(null);
+  const [isAlertsOpen, setIsAlertsOpen] = useState(false);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
 
   const [activeTool, setActiveTool] = useState<DrawingTool>('pointer');
   const [measureSummary, setMeasureSummary] = useState<string | null>(null);
@@ -790,6 +807,85 @@ export function TerminalPage() {
       .finally(() => setIsPaperBusy(false));
   }, [backtestConfig.initialCapital]);
 
+  // Persist workspace layout (indicators & split-chart)
+  useEffect(() => {
+    saveWorkspaceLayout(workspace);
+  }, [workspace]);
+
+  // Persist price alerts
+  useEffect(() => {
+    savePriceAlerts(priceAlerts);
+  }, [priceAlerts]);
+
+  // Evaluate active price alerts against live candle price
+  useEffect(() => {
+    if (candles.length === 0) return;
+    const latestPrice = candles[candles.length - 1]!.close;
+    let firedMessage: string | null = null;
+    let changed = false;
+
+    const updated = priceAlerts.map((alert) => {
+      if (alert.triggered || alert.symbol !== prefs.symbol || alert.market !== prefs.market) {
+        return alert;
+      }
+      const hit =
+        (alert.condition === 'above' && latestPrice >= alert.targetPrice) ||
+        (alert.condition === 'below' && latestPrice <= alert.targetPrice);
+      if (!hit) return alert;
+      changed = true;
+      firedMessage = `Алерт ${alert.symbol}: цена ${latestPrice.toFixed(2)} ${
+        alert.condition === 'above' ? '≥' : '≤'
+      } ${alert.targetPrice}`;
+      return { ...alert, triggered: true, triggeredAt: new Date().toISOString() };
+    });
+
+    if (changed) {
+      setPriceAlerts(updated);
+      if (firedMessage) setTriggeredToast(firedMessage);
+    }
+  }, [candles, prefs.market, prefs.symbol, priceAlerts]);
+
+  const indicatorOverlays = useMemo(
+    () => computeIndicatorOverlays(candles, workspace.enabledIndicators),
+    [candles, workspace.enabledIndicators],
+  );
+
+  const handleToggleIndicator = useCallback((id: IndicatorId) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      enabledIndicators: prev.enabledIndicators.includes(id)
+        ? prev.enabledIndicators.filter((x) => x !== id)
+        : [...prev.enabledIndicators, id],
+    }));
+  }, []);
+
+  const handleAddPriceAlert = useCallback(
+    (input: Omit<PriceAlert, 'id' | 'triggered' | 'createdAt'>) => {
+      const next: PriceAlert = {
+        ...input,
+        id: `alert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        triggered: false,
+        createdAt: new Date().toISOString(),
+      };
+      setPriceAlerts((prev) => [next, ...prev]);
+    },
+    [],
+  );
+
+  const handleDeletePriceAlert = useCallback((id: string) => {
+    setPriceAlerts((prev) => prev.filter((a) => a.id !== id));
+  }, []);
+
+  const handleApplyCompareStrategyParams = useCallback(
+    (strategyId: string, nextParams: Record<string, number | string | boolean>) => {
+      setSelectedStrategyId(strategyId);
+      setStrategyParams({ ...nextParams });
+      setStrategyValidationErrors([]);
+      setStrategyLifecycle('validated');
+    },
+    [],
+  );
+
   const handleStopStrategy = useCallback(() => {
     setStrategyLifecycle('stopped');
     setStrategyIntents([]);
@@ -827,6 +923,7 @@ export function TerminalPage() {
         isFullscreen={isFullscreen}
         paperStatus={paperState?.session?.status ?? null}
         paperEquity={paperState?.account?.equity ?? null}
+        activeAlertsCount={priceAlerts.filter((a) => !a.triggered).length}
         onOpenMarketSelector={() => {
           setSelectorMarket(prefs.market);
           setIsMarketSelectorOpen(true);
@@ -835,6 +932,7 @@ export function TerminalPage() {
         onChangeTimeframe={handleChangeTimeframe}
         onRetry={() => void loadCandles({ isBackground: false })}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenAlerts={() => setIsAlertsOpen(true)}
         onToggleFullscreen={handleToggleFullscreen}
         onToggleWatchlist={() => setIsWatchlistOpen((v) => !v)}
         onOpenPaperTab={() => {
@@ -860,17 +958,38 @@ export function TerminalPage() {
         </div>
       ) : null}
 
+      {/* Triggered price alert toast */}
+      {triggeredToast ? (
+        <div className="glass-panel flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs text-emerald-800 dark:text-emerald-200">
+          <span className="font-medium">{triggeredToast}</span>
+          <button
+            type="button"
+            onClick={() => setTriggeredToast(null)}
+            className="shrink-0 font-semibold underline hover:no-underline"
+          >
+            Скрыть
+          </button>
+        </div>
+      ) : null}
+
       <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden">
         <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden">
-          <main className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border">
-            <ChartToolbar
-              activeTool={activeTool}
-              levelsCount={horizontalLevels.length}
-              measureSummary={measureSummary}
-              onSelectTool={setActiveTool}
-              onClearLevels={handleClearLevels}
-              onFitContent={() => setFitTrigger((n) => n + 1)}
-            />
+          <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
+            <main className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border">
+              <ChartToolbar
+                activeTool={activeTool}
+                levelsCount={horizontalLevels.length}
+                measureSummary={measureSummary}
+                enabledIndicators={workspace.enabledIndicators}
+                isSplitView={workspace.isSplitView}
+                onSelectTool={setActiveTool}
+                onToggleIndicator={handleToggleIndicator}
+                onToggleSplitView={() =>
+                  setWorkspace((prev) => ({ ...prev, isSplitView: !prev.isSplitView }))
+                }
+                onClearLevels={handleClearLevels}
+                onFitContent={() => setFitTrigger((n) => n + 1)}
+              />
 
             <div className="relative min-h-0 flex-1">
               {candles.length === 0 && status === 'loading' ? (
@@ -900,16 +1019,17 @@ export function TerminalPage() {
                   pricePrecision={pricePrecision}
                   activeTool={activeTool}
                   horizontalLevels={horizontalLevels}
-                  strategyOverlays={
-                    showStrategyOnChart &&
+                  strategyOverlays={[
+                    ...indicatorOverlays,
+                    ...(showStrategyOnChart &&
                     (strategyLifecycle === 'running' ||
                       strategyLifecycle === 'paused' ||
                       backtestReport !== null ||
                       paperState?.session?.status === 'running' ||
                       paperState?.session?.status === 'paused')
                       ? strategyOverlays
-                      : []
-                  }
+                      : []),
+                  ]}
                   strategyIntents={
                     showStrategyOnChart &&
                     (strategyLifecycle === 'running' ||
@@ -937,6 +1057,24 @@ export function TerminalPage() {
               )}
             </div>
           </main>
+
+            {workspace.isSplitView ? (
+              <SecondaryChartPane
+                market={prefs.market}
+                symbol={workspace.secondarySymbol}
+                timeframe={workspace.secondaryTimeframe}
+                settings={prefs.chartSettings}
+                resolvedTheme={resolvedTheme}
+                onChangeSymbol={(secondarySymbol) =>
+                  setWorkspace((prev) => ({ ...prev, secondarySymbol }))
+                }
+                onChangeTimeframe={(secondaryTimeframe) =>
+                  setWorkspace((prev) => ({ ...prev, secondaryTimeframe }))
+                }
+                onClose={() => setWorkspace((prev) => ({ ...prev, isSplitView: false }))}
+              />
+            ) : null}
+          </div>
 
           {backtestReport ? (
             <BacktestReportPanel
@@ -1092,6 +1230,7 @@ export function TerminalPage() {
                 onChangeLimit={setBacktestLimit}
                 onChangeConfig={setBacktestConfig}
                 onRun={handleRunBacktest}
+                onOpenCompare={() => setIsCompareOpen(true)}
               />
             ) : (
               <PaperTradingPanel
@@ -1118,7 +1257,7 @@ export function TerminalPage() {
             )}
 
             <div className="border-t border-white/40 px-3 py-2 text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
-              v0.4 · Стратегии · Бэктест · DEMO
+              v0.5 · Индикаторы · Мульти-график · Sweep · DEMO
             </div>
           </aside>
         ) : null}
@@ -1152,6 +1291,30 @@ export function TerminalPage() {
         settings={prefs.chartSettings}
         onChange={handleChangeChartSettings}
         onClose={() => setIsSettingsOpen(false)}
+      />
+
+      <AlertsModal
+        isOpen={isAlertsOpen}
+        market={prefs.market}
+        symbol={prefs.symbol}
+        currentPrice={latestCandlePrice}
+        alerts={priceAlerts}
+        onAddAlert={handleAddPriceAlert}
+        onDeleteAlert={handleDeletePriceAlert}
+        onClose={() => setIsAlertsOpen(false)}
+      />
+
+      <BacktestCompareModal
+        isOpen={isCompareOpen}
+        market={prefs.market}
+        symbol={prefs.symbol}
+        timeframe={prefs.timeframe}
+        candleLimit={backtestLimit}
+        execution={backtestConfig}
+        selectedStrategy={selectedStrategy}
+        currentParams={strategyParams}
+        onApplyStrategyParams={handleApplyCompareStrategyParams}
+        onClose={() => setIsCompareOpen(false)}
       />
     </div>
   );

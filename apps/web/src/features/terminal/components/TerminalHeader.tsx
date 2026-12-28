@@ -1,5 +1,6 @@
 import type { MarketId, Timeframe } from '@ots/shared';
 import {
+  Bell,
   ChevronDown,
   Maximize,
   Minimize,
@@ -25,11 +26,13 @@ interface TerminalHeaderProps {
   isFullscreen: boolean;
   paperStatus?: 'idle' | 'running' | 'paused' | 'stopped' | 'error' | null;
   paperEquity?: number | null;
+  activeAlertsCount?: number;
   onOpenMarketSelector: () => void;
   onToggleFavorite: () => void;
   onChangeTimeframe: (tf: Timeframe) => void;
   onRetry: () => void;
   onOpenSettings: () => void;
+  onOpenAlerts?: () => void;
   onToggleFullscreen: () => void;
   onToggleWatchlist: () => void;
   onOpenPaperTab?: () => void;
@@ -49,11 +52,13 @@ export function TerminalHeader({
   isFullscreen,
   paperStatus,
   paperEquity,
+  activeAlertsCount = 0,
   onOpenMarketSelector,
   onToggleFavorite,
   onChangeTimeframe,
   onRetry,
   onOpenSettings,
+  onOpenAlerts,
   onToggleFullscreen,
   onToggleWatchlist,
   onOpenPaperTab,
@@ -149,6 +154,24 @@ export function TerminalHeader({
           errorMessage={errorMessage}
           onRetry={onRetry}
         />
+
+        {onOpenAlerts ? (
+          <button
+            type="button"
+            onClick={onOpenAlerts}
+            data-testid="open-alerts-btn"
+            title="Рыночные алерты"
+            aria-label="Рыночные алерты"
+            className="glass-control relative rounded-xl p-2 text-slate-600 dark:text-slate-300"
+          >
+            <Bell className="h-4 w-4" />
+            {activeAlertsCount > 0 ? (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-bold text-slate-950">
+                {activeAlertsCount}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
 
         <button
           type="button"

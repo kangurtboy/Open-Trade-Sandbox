@@ -1,6 +1,7 @@
 import type { BacktestResponse } from '@ots/shared';
-import { AlertTriangle, ChevronDown, ChevronUp, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Download, X } from 'lucide-react';
 import { useState } from 'react';
+import { exportBacktestReportJson, exportTradesCsv } from '../../services/exportUtils';
 
 interface BacktestReportPanelProps {
   report: BacktestResponse;
@@ -145,6 +146,28 @@ export function BacktestReportPanel({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => exportBacktestReportJson(report)}
+            title="Экспортировать отчёт в JSON"
+            className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium text-slate-600 dark:text-slate-300"
+          >
+            <Download className="h-3 w-3" />
+            <span>JSON</span>
+          </button>
+
+          {trades.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => exportTradesCsv(trades, snapshot.symbol)}
+              title="Экспортировать сделки в CSV"
+              className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium text-slate-600 dark:text-slate-300"
+            >
+              <Download className="h-3 w-3" />
+              <span>CSV</span>
+            </button>
+          ) : null}
 
           <button
             type="button"

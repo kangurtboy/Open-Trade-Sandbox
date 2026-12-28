@@ -7,13 +7,17 @@ import type {
 import {
   Activity,
   ChevronRight,
+  Download,
   Eye,
   EyeOff,
   Pause,
   Play,
   RotateCcw,
   Square,
+  Upload,
 } from 'lucide-react';
+import { useRef } from 'react';
+import { exportStrategyConfigJson } from '../../services/exportUtils';
 
 interface StrategyPanelProps {
   strategy: StrategyDefinitionMeta | null;
@@ -98,6 +102,23 @@ export function StrategyPanel({
   const hasErrors = validationErrors.length > 0;
   const recentIntents = [...intents].reverse().slice(0, 20);
   const decimals = Math.min(Math.max(pricePrecision, 0), 5);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    void file.text().then((text) => {
+      try {
+        const parsed = JSON.parse(text) as { params?: Record<string, number | string | boolean> };
+        if (parsed.params && typeof parsed.params === 'object') {
+          onApplyPreset(parsed.params);
+        }
+      } catch {
+        // Ignore invalid JSON file
+      }
+    });
+    e.target.value = '';
+  };
 
   if (!strategy) {
     return (
@@ -192,6 +213,39 @@ export function StrategyPanel({
           >
             {showOnChart ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
           </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              exportStrategyConfigJson({
+                strategyId: strategy.id,
+                strategyVersion: strategy.version,
+                params,
+              })
+            }
+            title="Экспортировать конфигурацию стратегии (JSON)"
+            aria-label="Экспорт конфигурации стратегии"
+            className="glass-control rounded-lg p-1 text-slate-600 dark:text-slate-300"
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            title="Импортировать конфигурацию стратегии (JSON)"
+            aria-label="Импорт конфигурации стратегии"
+            className="glass-control rounded-lg p-1 text-slate-600 dark:text-slate-300"
+          >
+            <Upload className="h-3.5 w-3.5" />
+          </button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImportFile}
+            className="hidden"
+          />
         </div>
       </div>
 

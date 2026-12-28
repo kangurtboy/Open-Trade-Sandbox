@@ -277,6 +277,54 @@ async function main() {
     );
 
     checks.push(
+      await runCheck('Phase 5: Indicators, 1x2 Split Chart, Compare Modal & Alerts', async () => {
+        // Toggle SMA20 & BB indicators
+        await page.getByTestId('indicator-toggle-sma20').click();
+        await page.getByTestId('indicator-toggle-bb20').click();
+
+        // Toggle 1x2 Split Chart
+        await page.getByTestId('toggle-split-chart').click();
+        await page.waitForSelector('[data-testid="secondary-chart-pane"] canvas', {
+          timeout: 15_000,
+        });
+        await sleep(400);
+
+        const advShot = resolve(REPORT_DIR, 'desktop-advanced-v05.png');
+        await page.screenshot({ path: advShot, fullPage: false });
+        screenshots.push(advShot);
+
+        // Close split view before opening modals & mobile check
+        await page.getByTestId('toggle-split-chart').click();
+
+        // Test Compare modal
+        await page.getByTestId('sidebar-tab-backtest').click();
+        await page.getByTestId('open-compare-modal-btn').click();
+        let rows = 0;
+        try {
+          await page.waitForSelector('[data-testid="backtest-compare-modal"]', { timeout: 5_000 });
+          await page.getByTestId('run-compare-btn').click();
+          await page.waitForSelector('[data-testid="compare-results-table"] tbody tr', {
+            timeout: 30_000,
+          });
+          rows = await page.locator('[data-testid="compare-results-table"] tbody tr').count();
+        } finally {
+          const closeBtn = page.getByRole('button', { name: 'Закрыть сравнение' });
+          if (await closeBtn.isVisible().catch(() => false)) {
+            await closeBtn.click();
+          }
+        }
+
+        // Test Alerts modal
+        await page.getByTestId('open-alerts-btn').click();
+        await page.waitForSelector('[data-testid="alerts-modal"]', { timeout: 5_000 });
+        await page.getByTestId('add-alert-btn').click();
+        await page.getByRole('button', { name: 'Закрыть алерты' }).click();
+
+        return { compareRows: rows, splitChartRendered: true, alertCreated: true };
+      }),
+    );
+
+    checks.push(
       await runCheck('Light theme switch & visual capture', async () => {
         await page.getByRole('button', { name: 'Настройки графика' }).click();
         await page.getByRole('button', { name: 'Светлая' }).click();

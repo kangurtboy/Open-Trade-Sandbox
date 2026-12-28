@@ -8,6 +8,94 @@ import {
 
 const PREFERENCES_KEY = 'ots:v1:terminal-preferences';
 const DRAWINGS_KEY_PREFIX = 'ots:v1:drawings:';
+const ALERTS_KEY = 'ots:v1:price-alerts';
+const WORKSPACE_KEY = 'ots:v1:workspace-layout';
+
+export interface PriceAlert {
+  id: string;
+  market: string;
+  symbol: string;
+  condition: 'above' | 'below';
+  targetPrice: number;
+  triggered: boolean;
+  createdAt: string;
+  triggeredAt?: string;
+}
+
+export interface WorkspaceLayout {
+  enabledIndicators: ('sma20' | 'ema50' | 'bb20' | 'vwap')[];
+  isSplitView: boolean;
+  secondarySymbol: string;
+  secondaryTimeframe: '1m' | '5m' | '15m' | '1h' | '4h' | '1d';
+}
+
+export const DEFAULT_WORKSPACE_LAYOUT: WorkspaceLayout = {
+  enabledIndicators: [],
+  isSplitView: false,
+  secondarySymbol: 'ETHUSDT',
+  secondaryTimeframe: '1h',
+};
+
+export function loadWorkspaceLayout(): WorkspaceLayout {
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_KEY);
+    if (!raw) return DEFAULT_WORKSPACE_LAYOUT;
+    const parsed = JSON.parse(raw) as Partial<WorkspaceLayout>;
+    return {
+      enabledIndicators: Array.isArray(parsed.enabledIndicators)
+        ? parsed.enabledIndicators.filter(
+            (x): x is WorkspaceLayout['enabledIndicators'][number] =>
+              x === 'sma20' || x === 'ema50' || x === 'bb20' || x === 'vwap',
+          )
+        : [],
+      isSplitView: Boolean(parsed.isSplitView),
+      secondarySymbol:
+        typeof parsed.secondarySymbol === 'string' && parsed.secondarySymbol.length >= 3
+          ? parsed.secondarySymbol
+          : 'ETHUSDT',
+      secondaryTimeframe:
+        typeof parsed.secondaryTimeframe === 'string' && isValidTimeframe(parsed.secondaryTimeframe)
+          ? parsed.secondaryTimeframe
+          : '1h',
+    };
+  } catch {
+    return DEFAULT_WORKSPACE_LAYOUT;
+  }
+}
+
+export function saveWorkspaceLayout(layout: WorkspaceLayout): void {
+  try {
+    window.localStorage.setItem(WORKSPACE_KEY, JSON.stringify(layout));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadPriceAlerts(): PriceAlert[] {
+  try {
+    const raw = window.localStorage.getItem(ALERTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (a): a is PriceAlert =>
+        typeof a === 'object' &&
+        a !== null &&
+        typeof (a as PriceAlert).id === 'string' &&
+        typeof (a as PriceAlert).targetPrice === 'number',
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function savePriceAlerts(alerts: PriceAlert[]): void {
+  try {
+    window.localStorage.setItem(ALERTS_KEY, JSON.stringify(alerts.slice(0, 50)));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function loadPreferences(): TerminalPreferences {
   try {

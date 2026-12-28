@@ -1,9 +1,13 @@
 import type {
   ApiErrorResponse,
+  BacktestCompareRequest,
+  BacktestCompareResponse,
   BacktestRequest,
   BacktestResponse,
   MarketId,
   MarketSpecsResponse,
+  ParameterSweepRequest,
+  ParameterSweepResponse,
 } from '@ots/shared';
 import { ApiClientError } from './marketApi';
 
@@ -62,4 +66,60 @@ export async function runBacktestApi(
   }
 
   return data as BacktestResponse;
+}
+
+export async function compareStrategiesApi(
+  request: BacktestCompareRequest,
+  signal?: AbortSignal,
+): Promise<BacktestCompareResponse> {
+  const response = await fetch(`${API_BASE}/api/v1/backtests/compare`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  });
+
+  const data = (await response.json().catch(() => null)) as
+    | BacktestCompareResponse
+    | ApiErrorResponse
+    | null;
+
+  if (!response.ok) {
+    const apiErr = (data as ApiErrorResponse | null)?.error;
+    throw new ApiClientError(
+      apiErr?.code ?? 'HTTP_ERROR',
+      apiErr?.message ?? `Ошибка сравнения стратегий (HTTP ${response.status})`,
+      response.status,
+    );
+  }
+
+  return data as BacktestCompareResponse;
+}
+
+export async function runParameterSweepApi(
+  request: ParameterSweepRequest,
+  signal?: AbortSignal,
+): Promise<ParameterSweepResponse> {
+  const response = await fetch(`${API_BASE}/api/v1/backtests/sweep`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  });
+
+  const data = (await response.json().catch(() => null)) as
+    | ParameterSweepResponse
+    | ApiErrorResponse
+    | null;
+
+  if (!response.ok) {
+    const apiErr = (data as ApiErrorResponse | null)?.error;
+    throw new ApiClientError(
+      apiErr?.code ?? 'HTTP_ERROR',
+      apiErr?.message ?? `Ошибка перебора параметров (HTTP ${response.status})`,
+      response.status,
+    );
+  }
+
+  return data as ParameterSweepResponse;
 }

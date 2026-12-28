@@ -3,7 +3,7 @@ import type {
   MarketSpecsResponse,
   StrategyDefinitionMeta,
 } from '@ots/shared';
-import { FlaskConical, Play } from 'lucide-react';
+import { BarChart3, FlaskConical, Play } from 'lucide-react';
 
 interface BacktestPanelProps {
   strategy: StrategyDefinitionMeta | null;
@@ -20,6 +20,7 @@ interface BacktestPanelProps {
   onChangeLimit: (limit: number) => void;
   onChangeConfig: (next: BacktestExecutionConfig) => void;
   onRun: () => void;
+  onOpenCompare: () => void;
 }
 
 export function BacktestPanel({
@@ -37,6 +38,7 @@ export function BacktestPanel({
   onChangeLimit,
   onChangeConfig,
   onRun,
+  onOpenCompare,
 }: BacktestPanelProps) {
   const takerPct = marketSpecs ? (marketSpecs.fees.takerFeeBps / 100).toFixed(3) : '—';
   const makerPct = marketSpecs ? (marketSpecs.fees.makerFeeBps / 100).toFixed(3) : '—';
@@ -276,6 +278,16 @@ export function BacktestPanel({
             <span>Запустить бэктест</span>
           </>
         )}
+      </button>
+
+      <button
+        type="button"
+        onClick={onOpenCompare}
+        data-testid="open-compare-modal-btn"
+        className="glass-control mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+      >
+        <BarChart3 className="h-3.5 w-3.5" />
+        <span>Сравнить стратегии / Sweep</span>
       </button>
     </div>
   );

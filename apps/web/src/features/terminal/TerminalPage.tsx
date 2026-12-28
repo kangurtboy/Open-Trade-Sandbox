@@ -17,7 +17,16 @@ import {
   type SymbolInfo,
   type Timeframe,
 } from '@ots/shared';
-import { Activity, AlertCircle, FlaskConical, RefreshCw, Star, Wallet, X } from 'lucide-react';
+import {
+  Activity,
+  AlertCircle,
+  BarChart2,
+  FlaskConical,
+  RefreshCw,
+  Star,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchMarketSpecs, runBacktestApi } from '../../services/api/backtestApi';
 import { fetchCandles, fetchMarkets, fetchSymbols } from '../../services/api/marketApi';
@@ -1038,14 +1047,30 @@ export function TerminalPage() {
                   <div className="max-w-md text-sm text-slate-600 dark:text-slate-300">
                     {errorMessage ?? 'Нет подключения к сети. Кэшированные данные отсутствуют.'}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void loadCandles({ isBackground: false })}
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-500"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    Повторить запрос
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void loadCandles({ isBackground: false })}
+                      className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-500"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Повторить запрос
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="fallback-exchange-btn"
+                      onClick={() =>
+                        handleSelectSymbol(
+                          prefs.market === 'binance-futures' ? 'bybit-futures' : 'binance-futures',
+                          prefs.symbol,
+                        )
+                      }
+                      className="glass-control inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
+                    >
+                      Переключиться на{' '}
+                      {prefs.market === 'binance-futures' ? 'Bybit Futures' : 'Binance Futures'}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <CandlestickChart
@@ -1095,20 +1120,22 @@ export function TerminalPage() {
           </main>
 
             {workspace.isSplitView ? (
-              <SecondaryChartPane
-                market={prefs.market}
-                symbol={workspace.secondarySymbol}
-                timeframe={workspace.secondaryTimeframe}
-                settings={prefs.chartSettings}
-                resolvedTheme={resolvedTheme}
-                onChangeSymbol={(secondarySymbol) =>
-                  setWorkspace((prev) => ({ ...prev, secondarySymbol }))
-                }
-                onChangeTimeframe={(secondaryTimeframe) =>
-                  setWorkspace((prev) => ({ ...prev, secondaryTimeframe }))
-                }
-                onClose={() => setWorkspace((prev) => ({ ...prev, isSplitView: false }))}
-              />
+              <div className="hidden lg:flex lg:min-h-0 lg:min-w-0 lg:flex-1">
+                <SecondaryChartPane
+                  market={prefs.market}
+                  symbol={workspace.secondarySymbol}
+                  timeframe={workspace.secondaryTimeframe}
+                  settings={prefs.chartSettings}
+                  resolvedTheme={resolvedTheme}
+                  onChangeSymbol={(secondarySymbol) =>
+                    setWorkspace((prev) => ({ ...prev, secondarySymbol }))
+                  }
+                  onChangeTimeframe={(secondaryTimeframe) =>
+                    setWorkspace((prev) => ({ ...prev, secondaryTimeframe }))
+                  }
+                  onClose={() => setWorkspace((prev) => ({ ...prev, isSplitView: false }))}
+                />
+              </div>
             ) : null}
           </div>
 
@@ -1311,6 +1338,50 @@ export function TerminalPage() {
           </aside>
         ) : null}
       </div>
+
+      {/* Mobile Bottom Navigation Bar (< lg) */}
+      <nav
+        aria-label="Мобильная навигация"
+        data-testid="mobile-bottom-nav"
+        className="glass-panel grid shrink-0 grid-cols-5 gap-1 rounded-2xl border p-1 lg:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => setIsWatchlistOpen(false)}
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium ${
+            !isWatchlistOpen ? 'glass-active-pill' : 'text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <BarChart2 className="h-3.5 w-3.5" />
+          <span>График</span>
+        </button>
+        {(
+          [
+            { id: 'watchlist', label: 'Пары', Icon: Star },
+            { id: 'strategies', label: 'Алго', Icon: Activity },
+            { id: 'backtest', label: 'Тест', Icon: FlaskConical },
+            { id: 'paper', label: 'Демо', Icon: Wallet },
+          ] as const
+        ).map(({ id, label, Icon }) => {
+          const active = isWatchlistOpen && sidebarTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setSidebarTab(id);
+                setIsWatchlistOpen(true);
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium ${
+                active ? 'glass-active-pill' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       <MarketSelector
         isOpen={isMarketSelectorOpen}

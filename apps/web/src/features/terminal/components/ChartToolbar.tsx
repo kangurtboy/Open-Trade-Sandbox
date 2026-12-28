@@ -59,7 +59,7 @@ export function ChartToolbar({
     }`;
 
   return (
-    <div className="flex h-10 flex-nowrap items-center justify-between gap-2 border-b border-white/40 bg-white/30 px-2.5 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.03]">
+    <div className="relative z-20 flex h-10 flex-nowrap items-center justify-between gap-2 border-b border-white/40 bg-white/30 px-2.5 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.03]">
       <div className="flex min-w-0 items-center gap-1" role="toolbar" aria-label="Инструменты графика">
         <button
           type="button"

@@ -22,6 +22,7 @@
     "test": "npm --workspace=@ots/shared run test && npm --workspace=@ots/server run test && npm --workspace=@ots/web run test",
     "qa:api": "node scripts/qa-api.mjs",
     "qa:ui": "node scripts/qa-ui.mjs",
+    "qa:pro": "node scripts/qa-pro-trading.mjs",
     "verify": "npm run lint && npm run typecheck && npm run test && npm run build && npm run qa:api",
     "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\" \"apps/*/src/**/*.{ts,tsx}\"",
     "format": "prettier --write \"packages/*/src/**/*.{ts,tsx}\" \"apps/*/src/**/*.{ts,tsx}\" \"*.json\"",

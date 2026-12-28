@@ -6,6 +6,7 @@ import {
   Minimize,
   PanelRight,
   Settings,
+  Sparkles,
   Star,
 } from 'lucide-react';
 import type { ConnectionStatus } from '../types';
@@ -33,6 +34,7 @@ interface TerminalHeaderProps {
   onRetry: () => void;
   onOpenSettings: () => void;
   onOpenAlerts?: () => void;
+  onOpenAiAssistant?: () => void;
   onToggleFullscreen: () => void;
   onToggleWatchlist: () => void;
   onOpenPaperTab?: () => void;
@@ -59,6 +61,7 @@ export function TerminalHeader({
   onRetry,
   onOpenSettings,
   onOpenAlerts,
+  onOpenAiAssistant,
   onToggleFullscreen,
   onToggleWatchlist,
   onOpenPaperTab,
@@ -154,6 +157,19 @@ export function TerminalHeader({
           errorMessage={errorMessage}
           onRetry={onRetry}
         />
+
+        {onOpenAiAssistant ? (
+          <button
+            type="button"
+            onClick={onOpenAiAssistant}
+            data-testid="open-ai-assistant-btn"
+            title="Опциональный ИИ-ассистент исследований"
+            aria-label="ИИ-ассистент"
+            className="glass-control rounded-xl p-2 text-sky-600 dark:text-sky-300"
+          >
+            <Sparkles className="h-4 w-4" />
+          </button>
+        ) : null}
 
         {onOpenAlerts ? (
           <button

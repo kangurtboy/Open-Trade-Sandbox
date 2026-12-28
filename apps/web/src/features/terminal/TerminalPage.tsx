@@ -54,6 +54,7 @@ import {
   type PriceAlert,
   type WorkspaceLayout,
 } from '../../storage/localSettings';
+import { AiAssistantModal } from '../ai-assistant/AiAssistantModal';
 import { AlertsModal } from '../alerts/AlertsModal';
 import { BacktestCompareModal } from '../backtesting/BacktestCompareModal';
 import { BacktestPanel } from '../backtesting/BacktestPanel';
@@ -199,6 +200,12 @@ export function TerminalPage() {
   const [isAlertsOpen, setIsAlertsOpen] = useState(false);
   const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isStrategyLabOpen, setIsStrategyLabOpen] = useState(false);
+  const [labInitialDraft, setLabInitialDraft] = useState<{
+    name: string;
+    summary: string;
+    code: string;
+  } | null>(null);
+  const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
 
   const [activeTool, setActiveTool] = useState<DrawingTool>('pointer');
   const [measureSummary, setMeasureSummary] = useState<string | null>(null);
@@ -952,6 +959,7 @@ export function TerminalPage() {
         onRetry={() => void loadCandles({ isBackground: false })}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenAlerts={() => setIsAlertsOpen(true)}
+        onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
         onToggleFullscreen={handleToggleFullscreen}
         onToggleWatchlist={() => setIsWatchlistOpen((v) => !v)}
         onOpenPaperTab={() => {
@@ -1225,7 +1233,10 @@ export function TerminalPage() {
                 evalError={strategyEvalError}
                 pricePrecision={pricePrecision}
                 onOpenPicker={() => setIsStrategyPickerOpen(true)}
-                onOpenLab={() => setIsStrategyLabOpen(true)}
+                onOpenLab={() => {
+                  setLabInitialDraft(null);
+                  setIsStrategyLabOpen(true);
+                }}
                 onChangeParam={handleChangeStrategyParam}
                 onApplyPreset={handleApplyStrategyPreset}
                 onResetDefaults={handleResetStrategyDefaults}
@@ -1277,7 +1288,7 @@ export function TerminalPage() {
             )}
 
             <div className="border-t border-white/40 px-3 py-2 text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
-              v0.6 · Strategy Lab · Мульти-график · DEMO
+              v0.7 · Strategy Lab · AI Research · DEMO
             </div>
           </aside>
         ) : null}
@@ -1342,8 +1353,24 @@ export function TerminalPage() {
         market={prefs.market}
         symbol={prefs.symbol}
         timeframe={prefs.timeframe}
+        initialDraft={labInitialDraft}
         onSaved={handleCustomStrategySaved}
         onClose={() => setIsStrategyLabOpen(false)}
+      />
+
+      <AiAssistantModal
+        isOpen={isAiAssistantOpen}
+        symbol={prefs.symbol}
+        timeframe={prefs.timeframe}
+        selectedStrategy={selectedStrategy}
+        strategyParams={strategyParams}
+        backtestReport={backtestReport}
+        onConfirmApplyParams={handleApplyCompareStrategyParams}
+        onConfirmOpenCodeInLab={(draft) => {
+          setLabInitialDraft(draft);
+          setIsStrategyLabOpen(true);
+        }}
+        onClose={() => setIsAiAssistantOpen(false)}
       />
     </div>
   );

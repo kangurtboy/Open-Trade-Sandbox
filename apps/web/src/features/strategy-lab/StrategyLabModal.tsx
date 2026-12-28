@@ -19,6 +19,7 @@ interface StrategyLabModalProps {
   market: MarketId;
   symbol: string;
   timeframe: Timeframe;
+  initialDraft?: { name: string; summary: string; code: string } | null;
   onSaved: (strategyId: string) => void;
   onClose: () => void;
 }
@@ -28,6 +29,7 @@ export function StrategyLabModal({
   market,
   symbol,
   timeframe,
+  initialDraft,
   onSaved,
   onClose,
 }: StrategyLabModalProps) {
@@ -40,6 +42,17 @@ export function StrategyLabModal({
   const [testResult, setTestResult] = useState<StrategyLabTestResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen && initialDraft) {
+      setEditingId(undefined);
+      setName(initialDraft.name);
+      setSummary(initialDraft.summary);
+      setCode(initialDraft.code);
+      setTestResult(null);
+      setError(null);
+    }
+  }, [isOpen, initialDraft]);
 
   useEffect(() => {
     if (!isOpen) return;

@@ -1,5 +1,12 @@
 # Журнал прогресса (Progress Log)
 
+## 28.12.2026 — Этап 6: Опциональный ИИ-ассистент (AI Research Assistant v0.7)
+- Добавлены общие контракты ИИ-ассистента (`packages/shared/src/aiAssistant.ts`).
+- Реализован провайдер-независимый серверный модуль (`apps/server/src/modules/ai-assistant/`): встроенный локальный детерминированный аналитик `LocalResearchProvider` (работает без API-ключей) + опциональный OpenAI-совместимый адаптер `OpenAiCompatibleProvider` (через `OTS_AI_BASE_URL`, `OTS_AI_API_KEY`, `OTS_AI_MODEL`) с автоматическим fallback.
+- Добавлены эндпоинты `/api/v1/ai/status`, `/explain-strategy`, `/analyze-backtest`, `/draft-code` и интеграционные тесты (`routes.test.ts`).
+- Реализовано окно `AiAssistantModal.tsx` с явным блоком неопределённостей, дисклеймером об изоляции от контура исполнения и обязательным подтверждением человеком перед применением параметров или открытием черновика кода в Strategy Lab.
+- Выполнены `npm run lint`, `npm run typecheck`, `npm run test` (47/47), `npm run build` и визуальная проверка `desktop-ai-assistant.png`.
+
 ## 28.12.2026 — Strategy Lab v0.6: Изолированная песочница пользовательских стратегий
 - Добавлены контракты Strategy Lab (`packages/shared/src/strategyLab.ts`) и поддержка регистрации/удаления пользовательских стратегий в `StrategyRegistry` (с защитой встроенных стратегий).
 - Реализована изолированная `node:vm` песочница (`apps/server/src/modules/strategy-lab/sandbox.ts`): статическая проверка запрещённых конструкций (`process`, `require`, `fetch`, `eval`, `Function`, `Date`, `Math.random`, `constructor`/`__proto__`), строгий пошаговый вызов `onCandle(ctx)` без look-ahead bias, лимит времени 250ms и двойной прогон для проверки 100% детерминизма.

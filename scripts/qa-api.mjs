@@ -284,6 +284,40 @@ async function main() {
         return { savedId, signals: tested.intents.length, executionMs: tested.executionMs };
       }),
     );
+
+    checks.push(
+      await runCheck('Optional AI Research Assistant (status, explain, draft-code)', async () => {
+        const statusRes = await fetch(`${BASE_URL}/ai/status`);
+        if (statusRes.status !== 200) throw new Error(`ai/status returned ${statusRes.status}`);
+
+        const explainRes = await fetch(`${BASE_URL}/ai/explain-strategy`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            strategyId: 'ema-crossover',
+            params: { fastPeriod: 9, slowPeriod: 21, direction: 'both' },
+          }),
+        });
+        if (explainRes.status !== 200) throw new Error(`explain returned ${explainRes.status}`);
+        const explained = await explainRes.json();
+        if (!explained.requiresHumanConfirmation) {
+          throw new Error('Expected requiresHumanConfirmation=true');
+        }
+
+        const draftRes = await fetch(`${BASE_URL}/ai/draft-code`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: 'RSI стратегия с фильтром тренда' }),
+        });
+        if (draftRes.status !== 200) throw new Error(`draft-code returned ${draftRes.status}`);
+        const drafted = await draftRes.json();
+        if (!drafted.suggestedCode?.sandboxSafe) {
+          throw new Error('Drafted code must pass sandboxSafe check');
+        }
+
+        return { provider: explained.provider.providerId, sandboxSafe: true };
+      }),
+    );
   } finally {
     if (!server.killed) {
       server.kill('SIGTERM');

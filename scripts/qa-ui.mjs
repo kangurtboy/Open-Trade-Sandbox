@@ -352,6 +352,29 @@ async function main() {
     );
 
     checks.push(
+      await runCheck('Phase 6: Optional AI Research Assistant modal & human-confirmation flow', async () => {
+        await page.getByTestId('open-ai-assistant-btn').click();
+        try {
+          await page.waitForSelector('[data-testid="ai-assistant-modal"]', { timeout: 5_000 });
+          await page.getByTestId('ai-tab-draft').click();
+          await page.getByTestId('ai-run-btn').click();
+          await page.waitForSelector('[data-testid="ai-response-card"]', { timeout: 10_000 });
+          await sleep(250);
+
+          const aiShot = resolve(REPORT_DIR, 'desktop-ai-assistant.png');
+          await page.screenshot({ path: aiShot, fullPage: false });
+          screenshots.push(aiShot);
+          return { aiDraftRendered: true };
+        } finally {
+          const closeBtn = page.getByRole('button', { name: 'Закрыть ИИ-ассистент' });
+          if (await closeBtn.isVisible().catch(() => false)) {
+            await closeBtn.click();
+          }
+        }
+      }),
+    );
+
+    checks.push(
       await runCheck('Light theme switch & visual capture', async () => {
         await page.getByRole('button', { name: 'Настройки графика' }).click();
         await page.getByRole('button', { name: 'Светлая' }).click();

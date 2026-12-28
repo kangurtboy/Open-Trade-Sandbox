@@ -2,6 +2,8 @@ import cors from '@fastify/cors';
 import type { MarketId } from '@ots/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { loadConfig, type ServerConfig } from '../config/env.js';
+import { createAiResearchProvider } from '../modules/ai-assistant/provider.js';
+import { registerAiAssistantRoutes } from '../modules/ai-assistant/routes.js';
 import { registerBacktestRoutes } from '../modules/backtesting/routes.js';
 import { registerMarketDataRoutes } from '../modules/market-data/routes.js';
 import { MarketDataService } from '../modules/market-data/service.js';
@@ -46,6 +48,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   const marketDataService = new MarketDataService(providers, config.symbolsCacheTtlMs);
   const strategyRegistry = new StrategyRegistry();
   const paperTradingService = new PaperTradingService(strategyRegistry, marketDataService);
+  const aiResearchProvider = createAiResearchProvider();
 
   app.addHook('onClose', async () => {
     paperTradingService.dispose();
@@ -56,6 +59,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   registerStrategyLabRoutes(app, strategyRegistry, marketDataService);
   registerBacktestRoutes(app, strategyRegistry, marketDataService);
   registerPaperTradingRoutes(app, paperTradingService);
+  registerAiAssistantRoutes(app, strategyRegistry, aiResearchProvider);
 
   return app;
 }

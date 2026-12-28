@@ -1,5 +1,12 @@
 # Журнал прогресса (Progress Log)
 
+## 28.12.2026 — Strategy Lab v0.6: Изолированная песочница пользовательских стратегий
+- Добавлены контракты Strategy Lab (`packages/shared/src/strategyLab.ts`) и поддержка регистрации/удаления пользовательских стратегий в `StrategyRegistry` (с защитой встроенных стратегий).
+- Реализована изолированная `node:vm` песочница (`apps/server/src/modules/strategy-lab/sandbox.ts`): статическая проверка запрещённых конструкций (`process`, `require`, `fetch`, `eval`, `Function`, `Date`, `Math.random`, `constructor`/`__proto__`), строгий пошаговый вызов `onCandle(ctx)` без look-ahead bias, лимит времени 250ms и двойной прогон для проверки 100% детерминизма.
+- Добавлены эндпоинты `/api/v1/strategy-lab/list`, `/test`, `/save`, `/custom/:id`, 3 готовых шаблона и тесты безопасности/детерминизма (`sandbox.test.ts`).
+- Реализован редактор `StrategyLabModal.tsx` с шаблонами, проверкой на живых свечах и сохранением в общую библиотеку стратегий (пользовательские алгоритмы сразу работают в Бэктесте, Compare/Sweep и DEMO Paper Trading).
+- Выполнены `npm run lint`, `npm run typecheck`, `npm run test` (46/46), `npm run build` и визуальная проверка `desktop-strategy-lab.png`.
+
 ## 28.12.2026 — Этап 5: Продвинутый анализ и мульти-графики (Advanced Terminal v0.5)
 - Добавлены серверные эндпоинты `/api/v1/backtests/compare` (сравнение всех встроенных стратегий на одном срезе свечей) и `/api/v1/backtests/sweep` (перебор числовых параметров стратегии с ранжированием по Net PnL) + интеграционные тесты.
 - Реализованы встроенные технические индикаторы (`SMA20`, `EMA50`, `Bollinger Bands (20,2)`, `VWAP`) в `ChartToolbar` и `indicators.ts`.

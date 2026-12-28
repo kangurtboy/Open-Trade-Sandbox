@@ -238,6 +238,52 @@ async function main() {
         };
       }),
     );
+
+    checks.push(
+      await runCheck('Strategy Lab sandbox test, save, backtest & delete', async () => {
+        const listRes = await fetch(`${BASE_URL}/strategy-lab/list`);
+        if (listRes.status !== 200) throw new Error(`list returned ${listRes.status}`);
+        const list = await listRes.json();
+        const tpl = list.templates?.[0];
+        if (!tpl) throw new Error('No Strategy Lab templates found');
+
+        const testRes = await fetch(`${BASE_URL}/strategy-lab/test`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: tpl.code,
+            market: 'binance-futures',
+            symbol: 'BTCUSDT',
+            timeframe: '1h',
+            limit: 120,
+          }),
+        });
+        if (testRes.status !== 200) throw new Error(`test returned ${testRes.status}`);
+        const tested = await testRes.json();
+        if (!tested.valid || !tested.deterministicVerified) {
+          throw new Error(`Sandbox test failed: ${JSON.stringify(tested.errors)}`);
+        }
+
+        const saveRes = await fetch(`${BASE_URL}/strategy-lab/save`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'QA Custom Strategy',
+            summary: 'Automated QA check',
+            code: tpl.code,
+          }),
+        });
+        if (saveRes.status !== 200) throw new Error(`save returned ${saveRes.status}`);
+        const savedId = (await saveRes.json()).strategy.id;
+
+        const delRes = await fetch(`${BASE_URL}/strategy-lab/custom/${savedId}`, {
+          method: 'DELETE',
+        });
+        if (delRes.status !== 200) throw new Error(`delete returned ${delRes.status}`);
+
+        return { savedId, signals: tested.intents.length, executionMs: tested.executionMs };
+      }),
+    );
   } finally {
     if (!server.killed) {
       server.kill('SIGTERM');

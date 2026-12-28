@@ -325,6 +325,33 @@ async function main() {
     );
 
     checks.push(
+      await runCheck('Strategy Lab: open sandbox modal, test template & capture screenshot', async () => {
+        await page.getByTestId('sidebar-tab-strategies').click();
+        await page.getByTestId('open-strategy-lab-btn').click();
+        try {
+          await page.waitForSelector('[data-testid="strategy-lab-modal"]', { timeout: 5_000 });
+          await page.getByTestId('strategy-lab-test-btn').click();
+          await page.waitForSelector('[data-testid="strategy-lab-result"]', { timeout: 25_000 });
+          await sleep(250);
+
+          const labShot = resolve(REPORT_DIR, 'desktop-strategy-lab.png');
+          await page.screenshot({ path: labShot, fullPage: false });
+          screenshots.push(labShot);
+          const text = await page.locator('[data-testid="strategy-lab-result"]').textContent();
+          if (!text || !text.includes('100% OK')) {
+            throw new Error(`Unexpected sandbox result: ${text}`);
+          }
+          return { sandboxVerified: true };
+        } finally {
+          const closeBtn = page.getByRole('button', { name: 'Закрыть Strategy Lab' });
+          if (await closeBtn.isVisible().catch(() => false)) {
+            await closeBtn.click();
+          }
+        }
+      }),
+    );
+
+    checks.push(
       await runCheck('Light theme switch & visual capture', async () => {
         await page.getByRole('button', { name: 'Настройки графика' }).click();
         await page.getByRole('button', { name: 'Светлая' }).click();

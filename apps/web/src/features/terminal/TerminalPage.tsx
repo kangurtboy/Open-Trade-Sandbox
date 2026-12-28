@@ -62,6 +62,7 @@ import { PaperMonitorPanel } from '../paper-trading/PaperMonitorPanel';
 import { PaperTradingPanel } from '../paper-trading/PaperTradingPanel';
 import { StrategyPanel } from '../strategies/StrategyPanel';
 import { StrategyPickerModal } from '../strategies/StrategyPickerModal';
+import { StrategyLabModal } from '../strategy-lab/StrategyLabModal';
 import { WatchlistPanel } from '../watchlist/WatchlistPanel';
 import { CandlestickChart } from './components/CandlestickChart';
 import { ChartSettingsModal } from './components/ChartSettingsModal';
@@ -197,6 +198,7 @@ export function TerminalPage() {
   const [triggeredToast, setTriggeredToast] = useState<string | null>(null);
   const [isAlertsOpen, setIsAlertsOpen] = useState(false);
   const [isCompareOpen, setIsCompareOpen] = useState(false);
+  const [isStrategyLabOpen, setIsStrategyLabOpen] = useState(false);
 
   const [activeTool, setActiveTool] = useState<DrawingTool>('pointer');
   const [measureSummary, setMeasureSummary] = useState<string | null>(null);
@@ -886,6 +888,23 @@ export function TerminalPage() {
     [],
   );
 
+  const handleCustomStrategySaved = useCallback((savedId: string) => {
+    void fetchStrategies()
+      .then((res) => {
+        setStrategies(res.strategies);
+        if (savedId) {
+          const found = res.strategies.find((s) => s.id === savedId);
+          if (found) {
+            setSelectedStrategyId(found.id);
+            setStrategyParams({});
+            setStrategyValidationErrors([]);
+            setStrategyLifecycle('validated');
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const handleStopStrategy = useCallback(() => {
     setStrategyLifecycle('stopped');
     setStrategyIntents([]);
@@ -1206,6 +1225,7 @@ export function TerminalPage() {
                 evalError={strategyEvalError}
                 pricePrecision={pricePrecision}
                 onOpenPicker={() => setIsStrategyPickerOpen(true)}
+                onOpenLab={() => setIsStrategyLabOpen(true)}
                 onChangeParam={handleChangeStrategyParam}
                 onApplyPreset={handleApplyStrategyPreset}
                 onResetDefaults={handleResetStrategyDefaults}
@@ -1257,7 +1277,7 @@ export function TerminalPage() {
             )}
 
             <div className="border-t border-white/40 px-3 py-2 text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
-              v0.5 · Индикаторы · Мульти-график · Sweep · DEMO
+              v0.6 · Strategy Lab · Мульти-график · DEMO
             </div>
           </aside>
         ) : null}
@@ -1315,6 +1335,15 @@ export function TerminalPage() {
         currentParams={strategyParams}
         onApplyStrategyParams={handleApplyCompareStrategyParams}
         onClose={() => setIsCompareOpen(false)}
+      />
+
+      <StrategyLabModal
+        isOpen={isStrategyLabOpen}
+        market={prefs.market}
+        symbol={prefs.symbol}
+        timeframe={prefs.timeframe}
+        onSaved={handleCustomStrategySaved}
+        onClose={() => setIsStrategyLabOpen(false)}
       />
     </div>
   );

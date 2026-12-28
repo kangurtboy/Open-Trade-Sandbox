@@ -8,6 +8,7 @@ import type { StrategyImplementation } from './types.js';
 
 export class StrategyRegistry {
   private readonly strategies = new Map<string, StrategyImplementation>();
+  private readonly builtInIds = new Set<string>();
 
   constructor(
     initial: StrategyImplementation[] = [
@@ -19,7 +20,22 @@ export class StrategyRegistry {
   ) {
     for (const strategy of initial) {
       this.strategies.set(strategy.meta.id, strategy);
+      this.builtInIds.add(strategy.meta.id);
     }
+  }
+
+  registerCustom(strategy: StrategyImplementation): void {
+    if (this.builtInIds.has(strategy.meta.id)) {
+      throw new AppError('BAD_REQUEST', `Cannot overwrite built-in strategy "${strategy.meta.id}"`);
+    }
+    this.strategies.set(strategy.meta.id, strategy);
+  }
+
+  unregisterCustom(strategyId: string): boolean {
+    if (this.builtInIds.has(strategyId)) {
+      throw new AppError('BAD_REQUEST', `Cannot delete built-in strategy "${strategyId}"`);
+    }
+    return this.strategies.delete(strategyId);
   }
 
   listMeta(): StrategyDefinitionMeta[] {

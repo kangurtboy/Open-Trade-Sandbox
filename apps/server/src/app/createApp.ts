@@ -9,6 +9,7 @@ import { registerPaperTradingRoutes } from '../modules/paper-trading/routes.js';
 import { PaperTradingService } from '../modules/paper-trading/service.js';
 import { StrategyRegistry } from '../modules/strategy-catalog/registry.js';
 import { registerStrategyRoutes } from '../modules/strategy-catalog/routes.js';
+import { registerStrategyLabRoutes } from '../modules/strategy-lab/routes.js';
 import { createDefaultProviders } from '../providers/market-data/registry.js';
 import type { MarketDataProvider } from '../providers/market-data/types.js';
 import { AppError } from '../shared/errors.js';
@@ -28,7 +29,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
 
   await app.register(cors, {
     origin: config.corsOrigin,
-    methods: ['GET', 'POST', 'OPTIONS'],
+    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   });
 
   app.setErrorHandler((error, _request, reply) => {
@@ -52,6 +53,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
 
   registerMarketDataRoutes(app, marketDataService);
   registerStrategyRoutes(app, strategyRegistry, marketDataService);
+  registerStrategyLabRoutes(app, strategyRegistry, marketDataService);
   registerBacktestRoutes(app, strategyRegistry, marketDataService);
   registerPaperTradingRoutes(app, paperTradingService);
 

@@ -7,6 +7,7 @@ import type {
 import {
   Activity,
   ChevronRight,
+  Code2,
   Download,
   Eye,
   EyeOff,
@@ -30,6 +31,7 @@ interface StrategyPanelProps {
   evalError: string | null;
   pricePrecision: number;
   onOpenPicker: () => void;
+  onOpenLab: () => void;
   onChangeParam: (key: string, value: number | string | boolean) => void;
   onApplyPreset: (params: Record<string, number | string | boolean>) => void;
   onResetDefaults: () => void;
@@ -90,6 +92,7 @@ export function StrategyPanel({
   evalError,
   pricePrecision,
   onOpenPicker,
+  onOpenLab,
   onChangeParam,
   onApplyPreset,
   onResetDefaults,
@@ -203,6 +206,17 @@ export function StrategyPanel({
               <Square className="h-3 w-3" />
             </button>
           ) : null}
+
+          <button
+            type="button"
+            onClick={onOpenLab}
+            data-testid="open-strategy-lab-btn"
+            title="Открыть Strategy Lab (написать свою стратегию)"
+            className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-violet-600 dark:text-violet-300"
+          >
+            <Code2 className="h-3 w-3" />
+            <span>Lab</span>
+          </button>
 
           <button
             type="button"

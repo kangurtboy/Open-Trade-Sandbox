@@ -163,56 +163,62 @@ export function TerminalHeader({
           onRetry={onRetry}
         />
 
-        {onOpenSecurity ? (
-          <button
-            type="button"
-            onClick={onOpenSecurity}
-            data-testid="open-security-btn"
-            title="Безопасность, Read-Only API и Kill Switch"
-            aria-label="Безопасность и Kill Switch"
-            className={`glass-control inline-flex items-center gap-1 rounded-xl p-2 ${
-              killSwitchEngaged
-                ? 'border-rose-500/60 bg-rose-500/20 text-rose-600 dark:text-rose-300'
-                : 'text-emerald-600 dark:text-emerald-400'
-            }`}
-          >
-            <Shield className="h-4 w-4" />
-            {killSwitchEngaged ? (
-              <span className="hidden text-[10px] font-bold sm:inline">KILL SWITCH</span>
-            ) : null}
-          </button>
-        ) : null}
+        {/* Grouped Research & Safety tools */}
+        <div className="glass-control flex items-center gap-0.5 rounded-xl p-0.5">
+          {onOpenSecurity ? (
+            <button
+              type="button"
+              onClick={onOpenSecurity}
+              data-testid="open-security-btn"
+              title="Безопасность, Read-Only API, Раннер 24/7 и Kill Switch"
+              aria-label="Безопасность и Kill Switch"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors ${
+                killSwitchEngaged
+                  ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300'
+                  : 'text-emerald-600 hover:bg-slate-900/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+            >
+              <Shield className="h-3.5 w-3.5" />
+              {killSwitchEngaged ? (
+                <span className="hidden font-bold sm:inline">KILL SWITCH</span>
+              ) : (
+                <span className="hidden xl:inline">Защита</span>
+              )}
+            </button>
+          ) : null}
 
-        {onOpenAiAssistant ? (
-          <button
-            type="button"
-            onClick={onOpenAiAssistant}
-            data-testid="open-ai-assistant-btn"
-            title="Опциональный ИИ-ассистент исследований"
-            aria-label="ИИ-ассистент"
-            className="glass-control rounded-xl p-2 text-sky-600 dark:text-sky-300"
-          >
-            <Sparkles className="h-4 w-4" />
-          </button>
-        ) : null}
+          {onOpenAiAssistant ? (
+            <button
+              type="button"
+              onClick={onOpenAiAssistant}
+              data-testid="open-ai-assistant-btn"
+              title="Опциональный ИИ-ассистент исследований"
+              aria-label="ИИ-ассистент"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-sky-600 transition-colors hover:bg-slate-900/5 dark:text-sky-300 dark:hover:bg-white/10"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">ИИ</span>
+            </button>
+          ) : null}
 
-        {onOpenAlerts ? (
-          <button
-            type="button"
-            onClick={onOpenAlerts}
-            data-testid="open-alerts-btn"
-            title="Рыночные алерты"
-            aria-label="Рыночные алерты"
-            className="glass-control relative rounded-xl p-2 text-slate-600 dark:text-slate-300"
-          >
-            <Bell className="h-4 w-4" />
-            {activeAlertsCount > 0 ? (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-bold text-slate-950">
-                {activeAlertsCount}
-              </span>
-            ) : null}
-          </button>
-        ) : null}
+          {onOpenAlerts ? (
+            <button
+              type="button"
+              onClick={onOpenAlerts}
+              data-testid="open-alerts-btn"
+              title="Рыночные алерты"
+              aria-label="Рыночные алерты"
+              className="relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              {activeAlertsCount > 0 ? (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-bold text-slate-950">
+                  {activeAlertsCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+        </div>
 
         <button
           type="button"

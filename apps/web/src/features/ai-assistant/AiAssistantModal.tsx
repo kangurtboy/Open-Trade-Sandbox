@@ -24,6 +24,7 @@ import {
 
 interface AiAssistantModalProps {
   isOpen: boolean;
+  initialTab?: 'explain' | 'backtest' | 'draft';
   symbol: string;
   timeframe: string;
   selectedStrategy: StrategyDefinitionMeta | null;
@@ -39,6 +40,7 @@ interface AiAssistantModalProps {
 
 export function AiAssistantModal({
   isOpen,
+  initialTab = 'explain',
   symbol,
   timeframe,
   selectedStrategy,
@@ -48,7 +50,15 @@ export function AiAssistantModal({
   onConfirmOpenCodeInLab,
   onClose,
 }: AiAssistantModalProps) {
-  const [tab, setTab] = useState<'explain' | 'backtest' | 'draft'>('explain');
+  const [tab, setTab] = useState<'explain' | 'backtest' | 'draft'>(initialTab);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTab(initialTab);
+      setResponse(null);
+      setError(null);
+    }
+  }, [isOpen, initialTab]);
   const [provider, setProvider] = useState<AiProviderStatus | null>(null);
   const [question, setQuestion] = useState('');
   const [codePrompt, setCodePrompt] = useState(

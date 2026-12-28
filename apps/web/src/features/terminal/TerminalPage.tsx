@@ -207,6 +207,7 @@ export function TerminalPage() {
     code: string;
   } | null>(null);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
+  const [aiInitialTab, setAiInitialTab] = useState<'explain' | 'backtest' | 'draft'>('explain');
   const [isSecurityOpen, setIsSecurityOpen] = useState(false);
   const [killSwitchEngaged, setKillSwitchEngaged] = useState(false);
 
@@ -963,7 +964,10 @@ export function TerminalPage() {
         onRetry={() => void loadCandles({ isBackground: false })}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenAlerts={() => setIsAlertsOpen(true)}
-        onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
+        onOpenAiAssistant={() => {
+          setAiInitialTab('explain');
+          setIsAiAssistantOpen(true);
+        }}
         onOpenSecurity={() => setIsSecurityOpen(true)}
         onToggleFullscreen={handleToggleFullscreen}
         onToggleWatchlist={() => setIsWatchlistOpen((v) => !v)}
@@ -1112,6 +1116,14 @@ export function TerminalPage() {
             <BacktestReportPanel
               report={backtestReport}
               pricePrecision={pricePrecision}
+              onAnalyzeWithAi={() => {
+                setAiInitialTab('backtest');
+                setIsAiAssistantOpen(true);
+              }}
+              onGoToDemo={() => {
+                setSidebarTab('paper');
+                setIsWatchlistOpen(true);
+              }}
               onClose={() => setBacktestReport(null)}
             />
           ) : null}
@@ -1130,7 +1142,7 @@ export function TerminalPage() {
         {isWatchlistOpen ? (
           <aside
             aria-label="Боковая панель терминала"
-            className="glass-panel fixed inset-y-2 right-2 z-40 flex w-72 flex-col overflow-hidden rounded-2xl border lg:static lg:z-auto lg:w-72"
+            className="glass-panel fixed inset-y-2 right-2 z-40 flex w-80 max-w-[90vw] flex-col overflow-hidden rounded-2xl border lg:static lg:z-auto lg:w-80"
           >
             {/* Unified Right Sidebar Tabs: Watchlist | Strategies | Backtest | DEMO Paper */}
             <div className="flex items-center justify-between gap-1.5 border-b border-white/40 px-2 py-2 dark:border-white/10">
@@ -1242,6 +1254,7 @@ export function TerminalPage() {
                   setLabInitialDraft(null);
                   setIsStrategyLabOpen(true);
                 }}
+                onGoToBacktest={() => setSidebarTab('backtest')}
                 onChangeParam={handleChangeStrategyParam}
                 onApplyPreset={handleApplyStrategyPreset}
                 onResetDefaults={handleResetStrategyDefaults}
@@ -1365,6 +1378,7 @@ export function TerminalPage() {
 
       <AiAssistantModal
         isOpen={isAiAssistantOpen}
+        initialTab={aiInitialTab}
         symbol={prefs.symbol}
         timeframe={prefs.timeframe}
         selectedStrategy={selectedStrategy}

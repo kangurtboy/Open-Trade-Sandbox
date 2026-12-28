@@ -62,7 +62,7 @@ export function SecondaryChartPane({
       data-testid="secondary-chart-pane"
       className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/40 bg-white/30 px-3 py-1.5 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.03]">
+      <div className="flex h-10 flex-nowrap items-center justify-between gap-2 border-b border-white/40 bg-white/30 px-2.5 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.03]">
         <div className="flex items-center gap-2">
           <select
             aria-label="Пара второго графика"

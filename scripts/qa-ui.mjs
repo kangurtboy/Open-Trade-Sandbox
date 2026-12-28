@@ -278,9 +278,11 @@ async function main() {
 
     checks.push(
       await runCheck('Phase 5: Indicators, 1x2 Split Chart, Compare Modal & Alerts', async () => {
-        // Toggle SMA20 & BB indicators
+        // Toggle SMA20 & BB indicators via dropdown menu
+        await page.getByTestId('indicators-menu-trigger').click();
         await page.getByTestId('indicator-toggle-sma20').click();
         await page.getByTestId('indicator-toggle-bb20').click();
+        await page.getByTestId('indicators-menu-trigger').click();
 
         // Toggle 1x2 Split Chart
         await page.getByTestId('toggle-split-chart').click();

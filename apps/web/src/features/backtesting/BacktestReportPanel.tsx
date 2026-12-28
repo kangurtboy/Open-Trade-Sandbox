@@ -1,11 +1,23 @@
 import type { BacktestResponse } from '@ots/shared';
-import { AlertTriangle, ChevronDown, ChevronUp, Download, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { exportBacktestReportJson, exportTradesCsv } from '../../services/exportUtils';
 
 interface BacktestReportPanelProps {
   report: BacktestResponse;
   pricePrecision: number;
+  onAnalyzeWithAi?: () => void;
+  onGoToDemo?: () => void;
   onClose: () => void;
 }
 
@@ -82,9 +94,12 @@ function EquityCurveSvg({
 export function BacktestReportPanel({
   report,
   pricePrecision,
+  onAnalyzeWithAi,
+  onGoToDemo,
   onClose,
 }: BacktestReportPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState<'equity' | 'trades' | 'assumptions'>('equity');
 
   const { metrics, snapshot, trades, dataGaps, riskRejections, assumptions } = report;
@@ -169,6 +184,42 @@ export function BacktestReportPanel({
             </button>
           ) : null}
 
+          {onAnalyzeWithAi ? (
+            <button
+              type="button"
+              onClick={onAnalyzeWithAi}
+              data-testid="backtest-to-ai-btn"
+              title="Разобрать отчёт с ИИ-ассистентом"
+              className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-sky-600 dark:text-sky-300"
+            >
+              <Sparkles className="h-3 w-3" />
+              <span className="hidden sm:inline">ИИ-разбор</span>
+            </button>
+          ) : null}
+
+          {onGoToDemo ? (
+            <button
+              type="button"
+              onClick={onGoToDemo}
+              data-testid="backtest-to-demo-btn"
+              title="Перейти к запуску в DEMO с этими параметрами"
+              className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+            >
+              <Wallet className="h-3 w-3" />
+              <span className="hidden sm:inline">В DEMO</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-label={expanded ? 'Компактный вид отчёта' : 'Развёрнутый вид отчёта'}
+            title={expanded ? 'Компактно' : 'Развернуть по высоте'}
+            className="glass-control hidden rounded-lg p-1 text-slate-600 sm:inline-flex dark:text-slate-300"
+          >
+            {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
@@ -190,9 +241,9 @@ export function BacktestReportPanel({
       </div>
 
       {!collapsed ? (
-        <div className="max-h-60 overflow-y-auto p-3">
-          {/* Metrics grid */}
-          <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <div className={`${expanded ? 'max-h-[420px]' : 'max-h-64'} overflow-y-auto p-3`}>
+          {/* Metrics grid + Pro Quant metrics */}
+          <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
             <div className="glass-control rounded-xl px-2.5 py-1.5">
               <div className="text-[10px] text-slate-500">Итоговый баланс</div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
@@ -218,15 +269,40 @@ export function BacktestReportPanel({
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
-              <div className="text-[10px] text-slate-500">Комиссии биржи</div>
+              <div className="text-[10px] text-slate-500">Sharpe / Exp.</div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                -${metrics.totalFees.toFixed(3)}
+                {metrics.sharpeRatio !== null ? metrics.sharpeRatio.toFixed(2) : '—'} / $
+                {metrics.expectancy.toFixed(2)}
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
-              <div className="text-[10px] text-slate-500">Фандинг ({snapshot.fundingEventsUsed})</div>
+              <div className="text-[10px] text-slate-500">Buy &amp; Hold</div>
+              <div
+                className={`font-mono text-xs font-semibold ${
+                  metrics.buyAndHoldReturnPct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
+                }`}
+              >
+                {metrics.buyAndHoldReturnPct >= 0 ? '+' : ''}
+                {metrics.buyAndHoldReturnPct.toFixed(1)}%
+              </div>
+            </div>
+            <div className="glass-control rounded-xl px-2.5 py-1.5">
+              <div className="text-[10px] text-slate-500">Комиссии / Фанд.</div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                {metrics.totalFunding > 0 ? '-' : '+'}${Math.abs(metrics.totalFunding).toFixed(3)}
+                -${metrics.totalFees.toFixed(2)} / {metrics.totalFunding > 0 ? '-' : '+'}$
+                {Math.abs(metrics.totalFunding).toFixed(2)}
+              </div>
+            </div>
+            <div className="glass-control rounded-xl px-2.5 py-1.5">
+              <div className="text-[10px] text-slate-500">Серия уб. / Ликв.</div>
+              <div
+                className={`font-mono text-xs font-semibold ${
+                  metrics.liquidationsCount > 0
+                    ? 'text-rose-500'
+                    : 'text-slate-900 dark:text-white'
+                }`}
+              >
+                {metrics.maxConsecutiveLosses} / {metrics.liquidationsCount}
               </div>
             </div>
           </div>

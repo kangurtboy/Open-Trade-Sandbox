@@ -11,6 +11,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FlaskConical,
   Pause,
   Play,
   RotateCcw,
@@ -32,6 +33,7 @@ interface StrategyPanelProps {
   pricePrecision: number;
   onOpenPicker: () => void;
   onOpenLab: () => void;
+  onGoToBacktest?: () => void;
   onChangeParam: (key: string, value: number | string | boolean) => void;
   onApplyPreset: (params: Record<string, number | string | boolean>) => void;
   onResetDefaults: () => void;
@@ -93,6 +95,7 @@ export function StrategyPanel({
   pricePrecision,
   onOpenPicker,
   onOpenLab,
+  onGoToBacktest,
   onChangeParam,
   onApplyPreset,
   onResetDefaults,
@@ -212,20 +215,26 @@ export function StrategyPanel({
             onClick={onOpenLab}
             data-testid="open-strategy-lab-btn"
             title="Открыть Strategy Lab (написать свою стратегию)"
-            className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-violet-600 dark:text-violet-300"
+            className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-violet-600 dark:text-violet-300"
           >
-            <Code2 className="h-3 w-3" />
+            <Code2 className="h-3.5 w-3.5" />
             <span>Lab</span>
           </button>
+        </div>
+      </div>
 
+      {/* Secondary strategy utility bar (decluttered) + 1-click Backtest handoff */}
+      <div className="mt-2 flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={onToggleShowOnChart}
             title={showOnChart ? 'Скрыть оверлеи на графике' : 'Показать оверлеи на графике'}
             aria-label="Переключить отображение на графике"
-            className="glass-control rounded-lg p-1 text-slate-600 dark:text-slate-300"
+            className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] text-slate-600 dark:text-slate-300"
           >
-            {showOnChart ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+            {showOnChart ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+            <span>График</span>
           </button>
 
           <button
@@ -239,9 +248,9 @@ export function StrategyPanel({
             }
             title="Экспортировать конфигурацию стратегии (JSON)"
             aria-label="Экспорт конфигурации стратегии"
-            className="glass-control rounded-lg p-1 text-slate-600 dark:text-slate-300"
+            className="glass-control rounded-lg p-1.5 text-slate-600 dark:text-slate-300"
           >
-            <Download className="h-3.5 w-3.5" />
+            <Download className="h-3 w-3" />
           </button>
 
           <button
@@ -249,9 +258,9 @@ export function StrategyPanel({
             onClick={() => importInputRef.current?.click()}
             title="Импортировать конфигурацию стратегии (JSON)"
             aria-label="Импорт конфигурации стратегии"
-            className="glass-control rounded-lg p-1 text-slate-600 dark:text-slate-300"
+            className="glass-control rounded-lg p-1.5 text-slate-600 dark:text-slate-300"
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Upload className="h-3 w-3" />
           </button>
           <input
             ref={importInputRef}
@@ -261,6 +270,19 @@ export function StrategyPanel({
             className="hidden"
           />
         </div>
+
+        {onGoToBacktest ? (
+          <button
+            type="button"
+            onClick={onGoToBacktest}
+            data-testid="strategy-to-backtest-btn"
+            className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-sky-700 dark:text-sky-300"
+            title="Перейти к бэктесту с текущими параметрами"
+          >
+            <FlaskConical className="h-3 w-3" />
+            <span>В Бэктест →</span>
+          </button>
+        ) : null}
       </div>
 
       {/* Presets */}

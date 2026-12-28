@@ -22,6 +22,7 @@ const executionSchema = z.object({
   positionSizePct: z.coerce.number().min(1).max(100).default(50),
   leverage: z.coerce.number().min(1).max(50).default(5),
   slippageBps: z.coerce.number().min(0).max(200).default(2),
+  executionDelayCandles: z.coerce.number().int().min(0).max(5).default(0),
   makerFeeBpsOverride: z.coerce.number().min(0).max(100).optional(),
   takerFeeBpsOverride: z.coerce.number().min(0).max(100).optional(),
   useExchangeFunding: z.boolean().default(true),

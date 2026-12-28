@@ -36,6 +36,7 @@ export interface BacktestExecutionConfig {
   positionSizePct: number; // % of current equity allocated as margin, e.g. 50
   leverage: number; // 1..20
   slippageBps: number; // e.g. 2 = 0.02%
+  executionDelayCandles?: number; // 0 = next-candle-open (default), 1..2 = simulated latency stress
   makerFeeBpsOverride?: number;
   takerFeeBpsOverride?: number;
   useExchangeFunding: boolean;
@@ -103,6 +104,13 @@ export interface BacktestMetrics {
   losingTrades: number;
   winRatePct: number;
   profitFactor: number | null;
+  expectancy: number;
+  avgWin: number;
+  avgLoss: number;
+  maxConsecutiveLosses: number;
+  sharpeRatio: number | null;
+  liquidationsCount: number;
+  buyAndHoldReturnPct: number;
 }
 
 export interface BacktestSnapshot {

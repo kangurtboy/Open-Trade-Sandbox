@@ -185,4 +185,84 @@ describe('Backtest Engine (strategy-logic-verification)', () => {
     expect(runA.dataGaps).toHaveLength(1);
     expect(runA.dataGaps[0]?.missingCandles).toBe(2);
   });
+
+  it('triggers intrabar isolated-margin liquidation when a flash-crash wick breaches liqPrice even if close recovers', () => {
+    const candles: Candle[] = [
+      { time: 1700000000, open: 100, high: 101, low: 99, close: 100, volume: 10 }, // idx 0: signal ENTER_LONG
+      { time: 1700003600, open: 100, high: 102, low: 99, close: 101, volume: 10 }, // idx 1: enters LONG @ 100 (10x -> liq ~90.5)
+      { time: 1700007200, open: 101, high: 103, low: 85, close: 102, volume: 50 }, // idx 2: flash-crash wick to 85! Closes green at 102
+      { time: 1700010800, open: 102, high: 105, low: 101, close: 104, volume: 10 },
+    ];
+
+    const res = runBacktest({
+      strategy: createDeterministicOneShotStrategy(0, 3),
+      params: {},
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 100,
+        positionSizePct: 50,
+        leverage: 10,
+        slippageBps: 0,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 20, maxPositionSizePct: 100, maxDrawdownPct: 100 },
+      },
+    });
+
+    expect(res.metrics.liquidationsCount).toBe(1);
+    expect(res.trades).toHaveLength(1);
+    expect(res.trades[0]!.exitTime).toBe(candles[2]!.time);
+    expect(res.trades[0]!.exitReason).toContain('Ликвидация LONG');
+    expect(res.trades[0]!.netPnl).toBeLessThan(0);
+    expect(res.metrics.maxConsecutiveLosses).toBe(1);
+    expect(res.metrics.buyAndHoldReturnPct).toBeCloseTo(4, 1);
+  });
+
+  it('respects executionDelayCandles for latency stress testing and computes expectancy & Sharpe', () => {
+    const candles: Candle[] = [
+      { time: 1700000000, open: 100, high: 101, low: 99, close: 100, volume: 10 }, // idx 0: signal ENTER_LONG
+      { time: 1700003600, open: 100, high: 106, low: 99, close: 105, volume: 10 }, // idx 1: skipped due to delay=1
+      { time: 1700007200, open: 105, high: 112, low: 104, close: 110, volume: 10 }, // idx 2: executes entry @ open=105
+      { time: 1700010800, open: 110, high: 116, low: 109, close: 115, volume: 10 }, // idx 3: signal EXIT_LONG
+      { time: 1700014400, open: 115, high: 121, low: 114, close: 120, volume: 10 }, // idx 4: skipped due to delay=1
+      { time: 1700018000, open: 120, high: 122, low: 119, close: 120, volume: 10 }, // idx 5: executes exit @ open=120
+    ];
+
+    const res = runBacktest({
+      strategy: createDeterministicOneShotStrategy(0, 3),
+      params: {},
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 100,
+        positionSizePct: 50,
+        leverage: 2,
+        slippageBps: 0,
+        executionDelayCandles: 1,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+      },
+    });
+
+    expect(res.trades).toHaveLength(1);
+    expect(res.trades[0]!.entryTime).toBe(candles[2]!.time);
+    expect(res.trades[0]!.entryPrice).toBe(105);
+    expect(res.trades[0]!.exitTime).toBe(candles[5]!.time);
+    expect(res.trades[0]!.exitPrice).toBe(120);
+    expect(res.metrics.expectancy).toBeGreaterThan(0);
+    expect(res.metrics.avgWin).toBeGreaterThan(0);
+    expect(res.metrics.sharpeRatio).not.toBeNull();
+  });
 });

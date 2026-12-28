@@ -257,13 +257,23 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     };
   };
 
-  let pendingIntent: StrategyIntent | null = null;
+  const executionDelayCandles = Math.max(
+    0,
+    Math.min(5, Math.floor(input.execution.executionDelayCandles ?? 0)),
+  );
+  const maintenanceMarginRate = 0.005; // 0.5% isolated futures maintenance margin
+  let liquidationsCount = 0;
+
+  let pendingQueue: { intent: StrategyIntent; executeAtIndex: number }[] = [];
 
   for (let i = 0; i < candles.length; i++) {
     const candle = candles[i]!;
 
-    // 1. Execute intent emitted on previous candle close strictly at current candle open (no look-ahead!)
-    if (pendingIntent) {
+    // 1. Execute intents scheduled for this candle open (strictly no look-ahead, with optional latency delay!)
+    const ready = pendingQueue.filter((item) => item.executeAtIndex <= i);
+    pendingQueue = pendingQueue.filter((item) => item.executeAtIndex > i);
+
+    for (const { intent: pendingIntent } of ready) {
       const posBefore = posState.current;
       const currentEquityBeforeExec = posBefore
         ? cash +
@@ -293,8 +303,35 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
       } else if (pendingIntent.action === 'EXIT_SHORT' && posState.current?.side === 'SHORT') {
         closeOpenPosition(candle.time, candle.open, pendingIntent.reason);
       }
+    }
 
-      pendingIntent = null;
+    // 1b. Intrabar isolated-margin liquidation check (wicks can liquidate leveraged positions before close!)
+    if (posState.current && input.execution.leverage > 1) {
+      const lp = posState.current;
+      const liqDistance = Math.max(0.005, 1 / input.execution.leverage - maintenanceMarginRate);
+      if (lp.side === 'LONG') {
+        const liqPrice = lp.entryPrice * (1 - liqDistance);
+        if (candle.low <= liqPrice) {
+          liquidationsCount += 1;
+          closeOpenPosition(
+            candle.time,
+            Math.max(liqPrice, candle.low),
+            `Ликвидация LONG (внутрисвечная тень <= ${liqPrice.toFixed(2)}, ${input.execution.leverage}x)`,
+          );
+          if (cash < 0) cash = 0;
+        }
+      } else {
+        const liqPrice = lp.entryPrice * (1 + liqDistance);
+        if (candle.high >= liqPrice) {
+          liquidationsCount += 1;
+          closeOpenPosition(
+            candle.time,
+            Math.min(liqPrice, candle.high),
+            `Ликвидация SHORT (внутрисвечная тень >= ${liqPrice.toFixed(2)}, ${input.execution.leverage}x)`,
+          );
+          if (cash < 0) cash = 0;
+        }
+      }
     }
 
     // 2. Apply real exchange historical funding events occurring up to candle close
@@ -335,10 +372,13 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
       drawdownPct: Number(ddPct.toFixed(2)),
     });
 
-    // 4. Queue any strategy intent emitted on this candle's close for NEXT candle open
+    // 4. Queue any strategy intent emitted on this candle's close for candle[i + 1 + executionDelayCandles] open
     const signalOnClose = intentsByTime.get(candle.time);
     if (signalOnClose) {
-      pendingIntent = signalOnClose;
+      pendingQueue.push({
+        intent: signalOnClose,
+        executeAtIndex: i + 1 + executionDelayCandles,
+      });
     }
   }
 
@@ -377,6 +417,58 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
         ? null
         : 0;
 
+  const expectancy =
+    trades.length > 0
+      ? Number((trades.reduce((acc, t) => acc + t.netPnl, 0) / trades.length).toFixed(4))
+      : 0;
+  const avgWin =
+    winningTrades.length > 0 ? Number((grossWins / winningTrades.length).toFixed(4)) : 0;
+  const avgLoss =
+    losingTrades.length > 0 ? Number((-grossLosses / losingTrades.length).toFixed(4)) : 0;
+
+  let maxConsecutiveLosses = 0;
+  let currentLossStreak = 0;
+  for (const t of trades) {
+    if (t.netPnl <= 0) {
+      currentLossStreak += 1;
+      if (currentLossStreak > maxConsecutiveLosses) {
+        maxConsecutiveLosses = currentLossStreak;
+      }
+    } else {
+      currentLossStreak = 0;
+    }
+  }
+
+  // Per-bar Sharpe ratio annualized to 365 days based on timeframe
+  let sharpeRatio: number | null = null;
+  if (equityCurve.length >= 3) {
+    const returns: number[] = [];
+    for (let i = 1; i < equityCurve.length; i++) {
+      const prev = equityCurve[i - 1]!.equity;
+      const curr = equityCurve[i]!.equity;
+      if (prev > 0) returns.push((curr - prev) / prev);
+    }
+    if (returns.length >= 2) {
+      const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
+      const variance =
+        returns.reduce((acc, r) => acc + (r - mean) * (r - mean), 0) / returns.length;
+      const std = Math.sqrt(variance);
+      if (std > 1e-10) {
+        const barsPerYear = (365 * 24 * 3600 * 1000) / TIMEFRAME_MS[input.timeframe];
+        sharpeRatio = Number(((mean / std) * Math.sqrt(barsPerYear)).toFixed(2));
+      }
+    }
+  }
+
+  const buyAndHoldReturnPct =
+    candles.length >= 2 && candles[0]!.open > 0
+      ? Number(
+          (((candles[candles.length - 1]!.close - candles[0]!.open) / candles[0]!.open) * 100).toFixed(
+            2,
+          ),
+        )
+      : 0;
+
   const metrics: BacktestMetrics = {
     initialCapital: input.execution.initialCapital,
     finalEquity,
@@ -392,10 +484,20 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     losingTrades: losingTrades.length,
     winRatePct,
     profitFactor,
+    expectancy,
+    avgWin,
+    avgLoss,
+    maxConsecutiveLosses,
+    sharpeRatio,
+    liquidationsCount,
+    buyAndHoldReturnPct,
   };
 
   const assumptions: string[] = [
-    'Исполнение сигналов строго по открытию следующей свечи (next-candle-open) — исключён look-ahead bias.',
+    executionDelayCandles > 0
+      ? `Стресс-режим задержки: исполнение сигналов с задержкой +${executionDelayCandles} свеч(и) после закрытия сигнальной свечи.`
+      : 'Исполнение сигналов строго по открытию следующей свечи (next-candle-open) — исключён look-ahead bias.',
+    `Проверка внутрисвечной ликвидации: изолированная маржа (MMR ${(maintenanceMarginRate * 100).toFixed(1)}%), ликвидаций за период: ${liquidationsCount}.`,
     `Комиссии: Taker ${(effectiveTakerFeeBps / 100).toFixed(3)}% / Maker ${(effectiveMakerFeeBps / 100).toFixed(3)}% (${feeScheduleUsed.source}).`,
     `Фандинг: ${input.fundingSource} (применено событий: ${fundingEventsUsed}).`,
     `Проскальзывание: ${(input.execution.slippageBps / 100).toFixed(3)}% в неблагоприятную сторону с округлением по tickSize (${input.symbolRules.tickSize}) и stepSize (${input.symbolRules.stepSize}).`,

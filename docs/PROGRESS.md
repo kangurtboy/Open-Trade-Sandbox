@@ -1,5 +1,13 @@
 # Журнал прогресса (Progress Log)
 
+## 28.12.2026 — Этап 7A: Фундамент безопасности, Read-Only API и Kill Switch (v0.8)
+- Добавлены общие контракты безопасности, Read-Only подключений, Kill Switch и Audit Log (`packages/shared/src/exchangeAccount.ts`).
+- Реализовано серверное хранилище секретов `EncryptedSecretVault` на базе `AES-256-GCM` (`apps/server/src/modules/exchange-accounts/vault.ts`) с маскированием ключей и проверкой целостности шифротекста.
+- Реализован строго read-only (`HTTP GET`) клиент Binance/Bybit внутри `apps/server/src/providers/exchange-account/readOnlyClient.ts` с соблюдением изоляции провайдеров (`liveTradingEnabled: false`).
+- Реализованы глобальный Kill Switch (останавливает DEMO-сессии и блокирует новые запуски до ручного снятия), неизменяемый журнал аудита (`AuditLog`), эндпоинты `/api/v1/security/*` и `/api/v1/exchange-accounts/*`, а также тесты (`security.test.ts`).
+- Реализовано окно `SecurityConnectionsModal.tsx` с вкладками «Ключи Read-Only», «Kill Switch» и «Журнал аудита», обновлён `docs/SECURITY.md`.
+- Выполнены `npm run lint`, `npm run typecheck`, `npm run test` (49/49), `npm run build` и визуальная проверка `desktop-security-vault.png`.
+
 ## 28.12.2026 — Этап 6: Опциональный ИИ-ассистент (AI Research Assistant v0.7)
 - Добавлены общие контракты ИИ-ассистента (`packages/shared/src/aiAssistant.ts`).
 - Реализован провайдер-независимый серверный модуль (`apps/server/src/modules/ai-assistant/`): встроенный локальный детерминированный аналитик `LocalResearchProvider` (работает без API-ключей) + опциональный OpenAI-совместимый адаптер `OpenAiCompatibleProvider` (через `OTS_AI_BASE_URL`, `OTS_AI_API_KEY`, `OTS_AI_MODEL`) с автоматическим fallback.

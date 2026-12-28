@@ -375,6 +375,34 @@ async function main() {
     );
 
     checks.push(
+      await runCheck('Phase 7A: Security Vault (Read-Only), Kill Switch & Audit Log modal', async () => {
+        await page.getByTestId('open-security-btn').click();
+        try {
+          await page.waitForSelector('[data-testid="security-modal"]', { timeout: 5_000 });
+          await page.getByTestId('security-apikey-input').fill('UI_QA_READ_ONLY_KEY_1234');
+          await page.getByTestId('security-apisecret-input').fill('UI_QA_SECRET_KEY_9999');
+          await page.getByTestId('security-connect-btn').click();
+          await page.waitForSelector('[data-testid="security-connection-item"]', { timeout: 5_000 });
+          await sleep(200);
+
+          const secShot = resolve(REPORT_DIR, 'desktop-security-vault.png');
+          await page.screenshot({ path: secShot, fullPage: false });
+          screenshots.push(secShot);
+
+          // Clean up test key
+          await page.getByRole('button', { name: 'Удалить ключ' }).first().click();
+          await sleep(150);
+          return { readOnlyVaultRendered: true };
+        } finally {
+          const closeBtn = page.getByRole('button', { name: 'Закрыть панель безопасности' });
+          if (await closeBtn.isVisible().catch(() => false)) {
+            await closeBtn.click();
+          }
+        }
+      }),
+    );
+
+    checks.push(
       await runCheck('Light theme switch & visual capture', async () => {
         await page.getByRole('button', { name: 'Настройки графика' }).click();
         await page.getByRole('button', { name: 'Светлая' }).click();

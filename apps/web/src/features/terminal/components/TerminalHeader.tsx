@@ -6,6 +6,7 @@ import {
   Minimize,
   PanelRight,
   Settings,
+  Shield,
   Sparkles,
   Star,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ interface TerminalHeaderProps {
   paperStatus?: 'idle' | 'running' | 'paused' | 'stopped' | 'error' | null;
   paperEquity?: number | null;
   activeAlertsCount?: number;
+  killSwitchEngaged?: boolean;
   onOpenMarketSelector: () => void;
   onToggleFavorite: () => void;
   onChangeTimeframe: (tf: Timeframe) => void;
@@ -35,6 +37,7 @@ interface TerminalHeaderProps {
   onOpenSettings: () => void;
   onOpenAlerts?: () => void;
   onOpenAiAssistant?: () => void;
+  onOpenSecurity?: () => void;
   onToggleFullscreen: () => void;
   onToggleWatchlist: () => void;
   onOpenPaperTab?: () => void;
@@ -55,6 +58,7 @@ export function TerminalHeader({
   paperStatus,
   paperEquity,
   activeAlertsCount = 0,
+  killSwitchEngaged = false,
   onOpenMarketSelector,
   onToggleFavorite,
   onChangeTimeframe,
@@ -62,6 +66,7 @@ export function TerminalHeader({
   onOpenSettings,
   onOpenAlerts,
   onOpenAiAssistant,
+  onOpenSecurity,
   onToggleFullscreen,
   onToggleWatchlist,
   onOpenPaperTab,
@@ -157,6 +162,26 @@ export function TerminalHeader({
           errorMessage={errorMessage}
           onRetry={onRetry}
         />
+
+        {onOpenSecurity ? (
+          <button
+            type="button"
+            onClick={onOpenSecurity}
+            data-testid="open-security-btn"
+            title="Безопасность, Read-Only API и Kill Switch"
+            aria-label="Безопасность и Kill Switch"
+            className={`glass-control inline-flex items-center gap-1 rounded-xl p-2 ${
+              killSwitchEngaged
+                ? 'border-rose-500/60 bg-rose-500/20 text-rose-600 dark:text-rose-300'
+                : 'text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            <Shield className="h-4 w-4" />
+            {killSwitchEngaged ? (
+              <span className="hidden text-[10px] font-bold sm:inline">KILL SWITCH</span>
+            ) : null}
+          </button>
+        ) : null}
 
         {onOpenAiAssistant ? (
           <button

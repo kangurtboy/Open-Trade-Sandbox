@@ -23,6 +23,7 @@ export class PaperTradingService {
   private readonly engine: PaperTradingEngine;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private isTicking = false;
+  private isKillSwitchEngaged: () => boolean = () => false;
 
   constructor(
     private readonly registry: StrategyRegistry,
@@ -30,6 +31,10 @@ export class PaperTradingService {
     initialCapital = 100,
   ) {
     this.engine = new PaperTradingEngine(initialCapital);
+  }
+
+  public setKillSwitchCheck(fn: () => boolean): void {
+    this.isKillSwitchEngaged = fn;
   }
 
   private clearTimer(): void {
@@ -68,6 +73,12 @@ export class PaperTradingService {
   }
 
   public async startSession(req: PaperStartSessionRequest): Promise<PaperTickResponse> {
+    if (this.isKillSwitchEngaged()) {
+      throw new AppError(
+        'BAD_REQUEST',
+        'Kill Switch активен: запуск новых сессий заблокирован до ручного снятия Kill Switch',
+      );
+    }
     const strategy = this.registry.get(req.strategyId);
     const validation = strategy.validateParams(req.params);
     if (!validation.valid || !validation.normalizedParams) {
@@ -102,6 +113,12 @@ export class PaperTradingService {
   }
 
   public resumeSession(): PaperStateResponse {
+    if (this.isKillSwitchEngaged()) {
+      throw new AppError(
+        'BAD_REQUEST',
+        'Kill Switch активен: возобновление сессии заблокировано до ручного снятия Kill Switch',
+      );
+    }
     const state = this.engine.resumeSession();
     if (state.session?.status === 'running') {
       this.startPolling(state.session.timeframe);

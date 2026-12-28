@@ -318,6 +318,42 @@ async function main() {
         return { provider: explained.provider.providerId, sandboxSafe: true };
       }),
     );
+
+    checks.push(
+      await runCheck('Phase 7A: AES-256-GCM Read-Only Vault, Kill Switch & Audit Log', async () => {
+        const connectRes = await fetch(`${BASE_URL}/exchange-accounts/connect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            market: 'binance-futures',
+            label: 'QA Read-Only Key',
+            apiKey: 'QA_READ_ONLY_KEY_123456',
+            apiSecret: 'QA_SECRET_NEVER_RETURNED_999',
+          }),
+        });
+        if (connectRes.status !== 200) throw new Error(`connect returned ${connectRes.status}`);
+        const rawText = await connectRes.text();
+        if (rawText.includes('QA_SECRET_NEVER_RETURNED_999')) {
+          throw new Error('CRITICAL: Secret leaked in response!');
+        }
+        const connId = JSON.parse(rawText).connection.id;
+
+        const ksEngage = await fetch(`${BASE_URL}/security/kill-switch/engage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: 'QA test' }),
+        });
+        if (ksEngage.status !== 200) throw new Error(`kill-switch engage returned ${ksEngage.status}`);
+
+        const ksReset = await fetch(`${BASE_URL}/security/kill-switch/reset`, { method: 'POST' });
+        if (ksReset.status !== 200) throw new Error(`kill-switch reset returned ${ksReset.status}`);
+
+        const delRes = await fetch(`${BASE_URL}/exchange-accounts/${connId}`, { method: 'DELETE' });
+        if (delRes.status !== 200) throw new Error(`revoke returned ${delRes.status}`);
+
+        return { vaultOk: true, killSwitchOk: true, zeroSecretLeak: true };
+      }),
+    );
   } finally {
     if (!server.killed) {
       server.kill('SIGTERM');

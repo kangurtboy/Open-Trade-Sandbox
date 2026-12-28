@@ -61,6 +61,7 @@ import { BacktestPanel } from '../backtesting/BacktestPanel';
 import { BacktestReportPanel } from '../backtesting/BacktestReportPanel';
 import { PaperMonitorPanel } from '../paper-trading/PaperMonitorPanel';
 import { PaperTradingPanel } from '../paper-trading/PaperTradingPanel';
+import { SecurityConnectionsModal } from '../security/SecurityConnectionsModal';
 import { StrategyPanel } from '../strategies/StrategyPanel';
 import { StrategyPickerModal } from '../strategies/StrategyPickerModal';
 import { StrategyLabModal } from '../strategy-lab/StrategyLabModal';
@@ -206,6 +207,8 @@ export function TerminalPage() {
     code: string;
   } | null>(null);
   const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
+  const [isSecurityOpen, setIsSecurityOpen] = useState(false);
+  const [killSwitchEngaged, setKillSwitchEngaged] = useState(false);
 
   const [activeTool, setActiveTool] = useState<DrawingTool>('pointer');
   const [measureSummary, setMeasureSummary] = useState<string | null>(null);
@@ -950,6 +953,7 @@ export function TerminalPage() {
         paperStatus={paperState?.session?.status ?? null}
         paperEquity={paperState?.account?.equity ?? null}
         activeAlertsCount={priceAlerts.filter((a) => !a.triggered).length}
+        killSwitchEngaged={killSwitchEngaged}
         onOpenMarketSelector={() => {
           setSelectorMarket(prefs.market);
           setIsMarketSelectorOpen(true);
@@ -960,6 +964,7 @@ export function TerminalPage() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenAlerts={() => setIsAlertsOpen(true)}
         onOpenAiAssistant={() => setIsAiAssistantOpen(true)}
+        onOpenSecurity={() => setIsSecurityOpen(true)}
         onToggleFullscreen={handleToggleFullscreen}
         onToggleWatchlist={() => setIsWatchlistOpen((v) => !v)}
         onOpenPaperTab={() => {
@@ -1288,7 +1293,7 @@ export function TerminalPage() {
             )}
 
             <div className="border-t border-white/40 px-3 py-2 text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
-              v0.7 · Strategy Lab · AI Research · DEMO
+              v0.8 · Read-Only Vault · Kill Switch · DEMO
             </div>
           </aside>
         ) : null}
@@ -1371,6 +1376,12 @@ export function TerminalPage() {
           setIsStrategyLabOpen(true);
         }}
         onClose={() => setIsAiAssistantOpen(false)}
+      />
+
+      <SecurityConnectionsModal
+        isOpen={isSecurityOpen}
+        onStatusChange={(st) => setKillSwitchEngaged(st.killSwitch.engaged)}
+        onClose={() => setIsSecurityOpen(false)}
       />
     </div>
   );

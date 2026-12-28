@@ -5,6 +5,8 @@ import { loadConfig, type ServerConfig } from '../config/env.js';
 import { createAiResearchProvider } from '../modules/ai-assistant/provider.js';
 import { registerAiAssistantRoutes } from '../modules/ai-assistant/routes.js';
 import { registerBacktestRoutes } from '../modules/backtesting/routes.js';
+import { registerSecurityRoutes } from '../modules/exchange-accounts/routes.js';
+import { SecurityAndAccountsService } from '../modules/exchange-accounts/service.js';
 import { registerMarketDataRoutes } from '../modules/market-data/routes.js';
 import { MarketDataService } from '../modules/market-data/service.js';
 import { registerPaperTradingRoutes } from '../modules/paper-trading/routes.js';
@@ -48,6 +50,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   const marketDataService = new MarketDataService(providers, config.symbolsCacheTtlMs);
   const strategyRegistry = new StrategyRegistry();
   const paperTradingService = new PaperTradingService(strategyRegistry, marketDataService);
+  const securityService = new SecurityAndAccountsService(
+    process.env.OTS_VAULT_MASTER_KEY,
+    options.fetchImpl,
+  );
+  paperTradingService.setKillSwitchCheck(() => securityService.isKillSwitchEngaged());
+  securityService.setKillSwitchHandler(async () => {
+    await paperTradingService.stopSession('CLOSE_POSITIONS');
+  });
   const aiResearchProvider = createAiResearchProvider();
 
   app.addHook('onClose', async () => {
@@ -60,6 +70,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   registerBacktestRoutes(app, strategyRegistry, marketDataService);
   registerPaperTradingRoutes(app, paperTradingService);
   registerAiAssistantRoutes(app, strategyRegistry, aiResearchProvider);
+  registerSecurityRoutes(app, securityService);
 
   return app;
 }

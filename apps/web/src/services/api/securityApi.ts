@@ -4,7 +4,9 @@ import type {
   ConnectReadOnlyExchangeResponse,
   EngageKillSwitchRequest,
   ExchangeAccountSnapshotResponse,
+  RunnerStatusResponse,
   SecurityStatusResponse,
+  StartRunnerJobRequest,
 } from '@ots/shared';
 import { ApiClientError } from './marketApi';
 
@@ -76,4 +78,27 @@ export function revokeExchangeConnectionApi(id: string): Promise<{ deleted: bool
     `/api/v1/exchange-accounts/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   );
+}
+
+export function fetchRunnerStatus(signal?: AbortSignal): Promise<RunnerStatusResponse> {
+  return requestSecurity<RunnerStatusResponse>('/api/v1/runner/status', { signal });
+}
+
+export function startRunnerJobApi(payload: StartRunnerJobRequest): Promise<{ job: unknown }> {
+  return requestSecurity<{ job: unknown }>('/api/v1/runner/jobs/start', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function stopRunnerJobApi(id: string): Promise<{ job: unknown }> {
+  return requestSecurity<{ job: unknown }>(`/api/v1/runner/jobs/${encodeURIComponent(id)}/stop`, {
+    method: 'POST',
+  });
+}
+
+export function reconcileRunnerApi(): Promise<RunnerStatusResponse> {
+  return requestSecurity<RunnerStatusResponse>('/api/v1/runner/reconcile', {
+    method: 'POST',
+  });
 }

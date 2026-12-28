@@ -1,6 +1,7 @@
 import type {
   ExchangeAccountSnapshotResponse,
   MarketId,
+  RunnerStatusResponse,
   SecurityStatusResponse,
 } from '@ots/shared';
 import {
@@ -9,8 +10,10 @@ import {
   Lock,
   OctagonAlert,
   RefreshCw,
+  Server,
   ShieldAlert,
   ShieldCheck,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
@@ -19,9 +22,12 @@ import {
   connectReadOnlyExchangeApi,
   engageKillSwitchApi,
   fetchExchangeSnapshotApi,
+  fetchRunnerStatus,
   fetchSecurityStatus,
+  reconcileRunnerApi,
   resetKillSwitchApi,
   revokeExchangeConnectionApi,
+  stopRunnerJobApi,
 } from '../../services/api/securityApi';
 
 interface SecurityConnectionsModalProps {
@@ -35,8 +41,9 @@ export function SecurityConnectionsModal({
   onStatusChange,
   onClose,
 }: SecurityConnectionsModalProps) {
-  const [tab, setTab] = useState<'connections' | 'kill-switch' | 'audit'>('connections');
+  const [tab, setTab] = useState<'connections' | 'kill-switch' | 'runner' | 'audit'>('connections');
   const [status, setStatus] = useState<SecurityStatusResponse | null>(null);
+  const [runnerStatus, setRunnerStatus] = useState<RunnerStatusResponse | null>(null);
   const [market, setMarket] = useState<MarketId>('binance-futures');
   const [label, setLabel] = useState('Мой портфель (Read-Only)');
   const [apiKey, setApiKey] = useState('');
@@ -52,6 +59,9 @@ export function SecurityConnectionsModal({
         setStatus(res);
         onStatusChange?.(res);
       })
+      .catch(() => {});
+    void fetchRunnerStatus()
+      .then(setRunnerStatus)
       .catch(() => {});
   };
 
@@ -186,6 +196,17 @@ export function SecurityConnectionsModal({
             >
               <OctagonAlert className="h-3.5 w-3.5" />
               <span>Kill Switch {ksEngaged ? '(АКТИВЕН)' : ''}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('runner')}
+              data-testid="security-tab-runner"
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium ${
+                tab === 'runner' ? 'glass-active-pill' : 'text-slate-500 dark:text-slate-300'
+              }`}
+            >
+              <Server className="h-3.5 w-3.5" />
+              <span>Раннер 24/7 ({runnerStatus?.jobs.length ?? 0})</span>
             </button>
             <button
               type="button"
@@ -383,6 +404,77 @@ export function SecurityConnectionsModal({
                   <ShieldCheck className="h-4 w-4" />
                   <span>Снять Kill Switch и разрешить запуск сессий</span>
                 </button>
+              )}
+            </div>
+          ) : null}
+
+          {tab === 'runner' ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-900/10 bg-white/35 p-3 dark:border-white/10 dark:bg-white/[0.03]">
+                <div className="space-y-0.5 text-[11px]">
+                  <div className="font-semibold text-slate-900 dark:text-white">
+                    Автономный серверный раннер стратегий (Phase 7B)
+                  </div>
+                  <div className="font-mono text-slate-500 dark:text-slate-400">
+                    Live Execution: {runnerStatus?.liveTradingEnabled ? 'AUTHORIZED' : 'LOCKED (OTS_ENABLE_LIVE_TRADING=false)'}{' '}
+                    · Персистентность: {runnerStatus?.persistenceEnabled ? 'ON' : 'MEMORY'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void reconcileRunnerApi()
+                      .then((res) => {
+                        setRunnerStatus(res);
+                        loadStatus();
+                      })
+                      .finally(() => setBusy(false));
+                  }}
+                  className="glass-control inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-medium"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>Сверить состояние</span>
+                </button>
+              </div>
+
+              {(runnerStatus?.jobs.length ?? 0) === 0 ? (
+                <div className="py-4 text-center text-slate-500 dark:text-slate-400">
+                  Активных фоновых серверных задач нет. Автономные задачи работают на сервере
+                  независимо от браузера и подчиняются Kill Switch.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {runnerStatus!.jobs.map((job) => (
+                    <div
+                      key={job.id}
+                      className="glass-control flex items-center justify-between gap-2 rounded-xl px-3 py-2"
+                    >
+                      <div className="font-mono text-[11px]">
+                        <div className="font-sans font-semibold text-slate-900 dark:text-white">
+                          {job.strategyName} · {job.symbol} ({job.timeframe}) [{job.mode}]
+                        </div>
+                        <div className="text-slate-500">
+                          Статус: {job.status} · Тиков: {job.ticksProcessed} · Ордеров:{' '}
+                          {job.ordersSubmitted}
+                        </div>
+                      </div>
+                      {job.status === 'running' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void stopRunnerJobApi(job.id).then(loadStatus);
+                          }}
+                          className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-rose-500"
+                        >
+                          <Square className="h-3 w-3" />
+                          <span>Стоп</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           ) : null}

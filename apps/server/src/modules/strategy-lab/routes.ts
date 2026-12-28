@@ -11,6 +11,7 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../../shared/errors.js';
+import { JsonFileStore } from '../../shared/stateStore.js';
 import type { MarketDataService } from '../market-data/service.js';
 import type { StrategyRegistry } from '../strategy-catalog/registry.js';
 import type { StrategyImplementation } from '../strategy-catalog/types.js';
@@ -96,9 +97,32 @@ export function registerStrategyLabRoutes(
   app: FastifyInstance,
   registry: StrategyRegistry,
   marketDataService: MarketDataService,
+  dataDir?: string | null,
 ): void {
+  const store = new JsonFileStore<{ strategies: CustomStrategyRecord[]; seq: number }>(
+    dataDir,
+    'strategy-lab.json',
+  );
   const customStore = new Map<string, CustomStrategyRecord>();
   let seq = 0;
+
+  // Hydrate persisted custom strategies on server boot
+  const saved = store.load();
+  if (saved && Array.isArray(saved.strategies)) {
+    seq = typeof saved.seq === 'number' ? saved.seq : saved.strategies.length;
+    for (const rec of saved.strategies) {
+      customStore.set(rec.id, rec);
+      try {
+        registry.registerCustom(createCustomStrategyImpl(rec));
+      } catch {
+        // Skip invalid/conflicting entry
+      }
+    }
+  }
+
+  const persist = () => {
+    store.save({ strategies: Array.from(customStore.values()), seq });
+  };
 
   app.get('/api/v1/strategy-lab/list', async (): Promise<StrategyLabListResponse> => {
     return {
@@ -195,6 +219,7 @@ export function registerStrategyLabRoutes(
 
     customStore.set(record.id, record);
     registry.registerCustom(createCustomStrategyImpl(record));
+    persist();
 
     return { strategy: record };
   });
@@ -203,6 +228,7 @@ export function registerStrategyLabRoutes(
     const { id } = request.params as { id: string };
     const existed = customStore.delete(id);
     registry.unregisterCustom(id);
+    persist();
     return { deleted: existed };
   });
 }

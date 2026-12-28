@@ -1293,7 +1293,7 @@ export function TerminalPage() {
             )}
 
             <div className="border-t border-white/40 px-3 py-2 text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
-              v0.8 · Read-Only Vault · Kill Switch · DEMO
+              v1.0 · Open Trade Sandbox · DEMO / Read-Only
             </div>
           </aside>
         ) : null}

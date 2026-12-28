@@ -1,5 +1,11 @@
 # Журнал прогресса (Progress Log)
 
+## 28.12.2026 — Этап 7B & Релиз v1.0: Персистентность, автономный раннер 24/7 и идемпотентный адаптер исполнения
+- Реализовано атомарное файловое хранилище `JsonFileStore` (`apps/server/src/shared/stateStore.ts`) с гидратацией состояния при старте для Strategy Lab, Security Vault/AuditLog/KillSwitch и Autonomous Runner (`data/` добавлен в `.gitignore`).
+- Реализован идемпотентный адаптер боевого исполнения (`apps/server/src/providers/exchange-account/liveExecutionClient.ts`) с детерминированным `clientOrderId` и двойным защитным шлюзом (`OTS_ENABLE_LIVE_TRADING=true` + снятый Kill Switch).
+- Реализован автономный серверный раннер (`apps/server/src/modules/live-execution/`), вкладка «Раннер 24/7» в `SecurityConnectionsModal.tsx` и интеграционные тесты (`routes.test.ts`).
+- Обновлены `README.md`, `LICENSE`, `ROADMAP.md`, `TODO.md` и `CURRENT_STATE.md` под релиз v1.0.
+
 ## 28.12.2026 — Этап 7A: Фундамент безопасности, Read-Only API и Kill Switch (v0.8)
 - Добавлены общие контракты безопасности, Read-Only подключений, Kill Switch и Audit Log (`packages/shared/src/exchangeAccount.ts`).
 - Реализовано серверное хранилище секретов `EncryptedSecretVault` на базе `AES-256-GCM` (`apps/server/src/modules/exchange-accounts/vault.ts`) с маскированием ключей и проверкой целостности шифротекста.

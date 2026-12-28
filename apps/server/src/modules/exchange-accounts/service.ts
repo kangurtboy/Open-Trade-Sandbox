@@ -10,10 +10,21 @@ import type {
 } from '@ots/shared';
 import { fetchReadOnlyAccountSnapshot } from '../../providers/exchange-account/readOnlyClient.js';
 import { AppError } from '../../shared/errors.js';
+import { JsonFileStore } from '../../shared/stateStore.js';
 import { EncryptedSecretVault, maskApiKey } from './vault.js';
+
+interface PersistedSecurityState {
+  connections: ExchangeConnectionMeta[];
+  encryptedSecrets: Record<string, string>;
+  auditLog: AuditLogEntry[];
+  killSwitch: KillSwitchState;
+  auditSeq: number;
+  connSeq: number;
+}
 
 export class SecurityAndAccountsService {
   private readonly vault: EncryptedSecretVault;
+  private readonly store: JsonFileStore<PersistedSecurityState>;
   private readonly connections = new Map<string, ExchangeConnectionMeta>();
   private readonly auditLog: AuditLogEntry[] = [];
   private killSwitch: KillSwitchState = { engaged: false };
@@ -24,14 +35,49 @@ export class SecurityAndAccountsService {
   constructor(
     masterKeyEnv?: string,
     private readonly fetchImpl: typeof fetch = fetch,
+    dataDir?: string | null,
   ) {
     this.vault = new EncryptedSecretVault(masterKeyEnv);
+    this.store = new JsonFileStore<PersistedSecurityState>(dataDir, 'security-state.json');
+
+    const loaded = this.store.load();
+    if (loaded) {
+      this.killSwitch = loaded.killSwitch ?? { engaged: false };
+      this.auditSeq = loaded.auditSeq ?? 0;
+      this.connSeq = loaded.connSeq ?? 0;
+      if (Array.isArray(loaded.auditLog)) {
+        this.auditLog.push(...loaded.auditLog.slice(-200));
+      }
+      // Restore encrypted connections only when using deterministic env master key
+      if (this.vault.vaultMode === 'env-master-key' && Array.isArray(loaded.connections)) {
+        for (const c of loaded.connections) {
+          this.connections.set(c.id, c);
+        }
+        if (loaded.encryptedSecrets) {
+          this.vault.importEncryptedEntries(loaded.encryptedSecrets);
+        }
+      }
+    }
+
     this.recordAudit({
       category: 'VAULT',
       action: 'VAULT_INITIALIZED',
       actor: 'system',
       severity: 'info',
-      details: `Инициализировано серверное хранилище AES-256-GCM (${this.vault.vaultMode}). Реальная торговля отключена (READ-ONLY).`,
+      details: `Инициализировано серверное хранилище AES-256-GCM (${this.vault.vaultMode}).`,
+    });
+  }
+
+  private persist(): void {
+    this.store.save({
+      connections:
+        this.vault.vaultMode === 'env-master-key' ? Array.from(this.connections.values()) : [],
+      encryptedSecrets:
+        this.vault.vaultMode === 'env-master-key' ? this.vault.exportEncryptedEntries() : {},
+      auditLog: this.auditLog.slice(-200),
+      killSwitch: this.killSwitch,
+      auditSeq: this.auditSeq,
+      connSeq: this.connSeq,
     });
   }
 
@@ -62,6 +108,7 @@ export class SecurityAndAccountsService {
       details: input.details,
     };
     this.auditLog.push(entry);
+    this.persist();
     return entry;
   }
 

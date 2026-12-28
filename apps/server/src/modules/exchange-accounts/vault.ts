@@ -69,4 +69,14 @@ export class EncryptedSecretVault {
   public deleteSecret(id: string): boolean {
     return this.store.delete(id);
   }
+
+  public exportEncryptedEntries(): Record<string, string> {
+    return Object.fromEntries(this.store.entries());
+  }
+
+  public importEncryptedEntries(entries: Record<string, string>): void {
+    for (const [id, payload] of Object.entries(entries)) {
+      this.store.set(id, payload);
+    }
+  }
 }

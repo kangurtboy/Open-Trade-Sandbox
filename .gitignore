@@ -3,6 +3,7 @@ dist/
 build/
 coverage/
 qa-reports/
+data/
 .vite/
 *.tsbuildinfo
 .env

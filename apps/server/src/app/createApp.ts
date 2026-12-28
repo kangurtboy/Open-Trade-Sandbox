@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import cors from '@fastify/cors';
 import type { MarketId } from '@ots/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -7,6 +8,8 @@ import { registerAiAssistantRoutes } from '../modules/ai-assistant/routes.js';
 import { registerBacktestRoutes } from '../modules/backtesting/routes.js';
 import { registerSecurityRoutes } from '../modules/exchange-accounts/routes.js';
 import { SecurityAndAccountsService } from '../modules/exchange-accounts/service.js';
+import { registerRunnerRoutes } from '../modules/live-execution/routes.js';
+import { AutonomousRunnerService } from '../modules/live-execution/service.js';
 import { registerMarketDataRoutes } from '../modules/market-data/routes.js';
 import { MarketDataService } from '../modules/market-data/service.js';
 import { registerPaperTradingRoutes } from '../modules/paper-trading/routes.js';
@@ -23,6 +26,8 @@ export interface CreateAppOptions {
   providers?: Map<MarketId, MarketDataProvider>;
   fetchImpl?: typeof fetch;
   logger?: boolean;
+  dataDir?: string | null;
+  liveTradingEnabled?: boolean;
 }
 
 export async function createApp(options: CreateAppOptions = {}): Promise<FastifyInstance> {
@@ -46,6 +51,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     return reply.status(internal.statusCode).send(internal.toResponse());
   });
 
+  const resolvedDataDir =
+    options.dataDir !== undefined
+      ? options.dataDir
+      : process.env.VITEST || process.env.NODE_ENV === 'test'
+        ? null
+        : (process.env.OTS_DATA_DIR ?? resolve(process.cwd(), 'data'));
+
   const providers = options.providers ?? createDefaultProviders(config, options.fetchImpl);
   const marketDataService = new MarketDataService(providers, config.symbolsCacheTtlMs);
   const strategyRegistry = new StrategyRegistry();
@@ -53,24 +65,37 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   const securityService = new SecurityAndAccountsService(
     process.env.OTS_VAULT_MASTER_KEY,
     options.fetchImpl,
+    resolvedDataDir,
+  );
+  const runnerService = new AutonomousRunnerService(
+    strategyRegistry,
+    marketDataService,
+    securityService,
+    {
+      liveTradingEnabled: options.liveTradingEnabled,
+      dataDir: resolvedDataDir,
+    },
   );
   paperTradingService.setKillSwitchCheck(() => securityService.isKillSwitchEngaged());
   securityService.setKillSwitchHandler(async () => {
+    runnerService.haltAllByKillSwitch();
     await paperTradingService.stopSession('CLOSE_POSITIONS');
   });
   const aiResearchProvider = createAiResearchProvider();
 
   app.addHook('onClose', async () => {
     paperTradingService.dispose();
+    runnerService.dispose();
   });
 
   registerMarketDataRoutes(app, marketDataService);
   registerStrategyRoutes(app, strategyRegistry, marketDataService);
-  registerStrategyLabRoutes(app, strategyRegistry, marketDataService);
+  registerStrategyLabRoutes(app, strategyRegistry, marketDataService, resolvedDataDir);
   registerBacktestRoutes(app, strategyRegistry, marketDataService);
   registerPaperTradingRoutes(app, paperTradingService);
   registerAiAssistantRoutes(app, strategyRegistry, aiResearchProvider);
   registerSecurityRoutes(app, securityService);
+  registerRunnerRoutes(app, runnerService);
 
   return app;
 }

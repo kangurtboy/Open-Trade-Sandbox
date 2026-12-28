@@ -124,6 +124,64 @@ async function main() {
         return { badMarketStatus: badMarket.status, badTfStatus: badTf.status };
       }),
     );
+
+    checks.push(
+      await runCheck('DEMO Paper Trading lifecycle (state -> start -> pause -> stop -> reset)', async () => {
+        const stateRes = await fetch(`${BASE_URL}/paper/state`);
+        if (stateRes.status !== 200) throw new Error(`GET /paper/state returned ${stateRes.status}`);
+        const initial = await stateRes.json();
+        if (initial.mode !== 'DEMO') throw new Error(`Expected mode DEMO, got ${initial.mode}`);
+
+        const startRes = await fetch(`${BASE_URL}/paper/session/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            strategyId: 'ema-crossover',
+            market: 'binance-futures',
+            symbol: 'BTCUSDT',
+            timeframe: '15m',
+            params: { fastPeriod: 9, slowPeriod: 21, direction: 'both' },
+            execution: {
+              initialCapital: 100,
+              positionSizePct: 50,
+              leverage: 5,
+              slippageBps: 2,
+              useExchangeFunding: true,
+              riskLimits: { maxLeverage: 20, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+            },
+            stopBehavior: 'CLOSE_POSITIONS',
+          }),
+        });
+        if (startRes.status !== 200) throw new Error(`POST /paper/session/start returned ${startRes.status}`);
+        const started = await startRes.json();
+        if (started.session?.status !== 'running') {
+          throw new Error(`Expected running session, got ${started.session?.status}`);
+        }
+
+        const pauseRes = await fetch(`${BASE_URL}/paper/session/pause`, { method: 'POST' });
+        if (pauseRes.status !== 200) throw new Error(`pause returned ${pauseRes.status}`);
+
+        const stopRes = await fetch(`${BASE_URL}/paper/session/stop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stopBehavior: 'CLOSE_POSITIONS' }),
+        });
+        if (stopRes.status !== 200) throw new Error(`stop returned ${stopRes.status}`);
+
+        const resetRes = await fetch(`${BASE_URL}/paper/account/reset`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ initialCapital: 100 }),
+        });
+        if (resetRes.status !== 200) throw new Error(`reset returned ${resetRes.status}`);
+
+        return {
+          mode: started.mode,
+          equity: started.account.equity,
+          takerFeeBps: started.session.exchangeSnapshot.fees.takerFeeBps,
+        };
+      }),
+    );
   } finally {
     if (!server.killed) {
       server.kill('SIGTERM');

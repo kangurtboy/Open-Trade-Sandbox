@@ -1,5 +1,11 @@
 # Журнал прогресса (Progress Log)
 
+## 28.12.2026 — Этап 4: Демо-счёт и виртуальная торговля (Paper Trading v0.4)
+- Добавлены общие контракты DEMO-счёта, ордеров, позиций, append-only журнала проводок и сессий в `packages/shared/src/paper.ts`.
+- Реализован серверный модуль `apps/server/src/modules/paper-trading/` (`risk.ts`, `engine.ts`, `service.ts`, `routes.ts`) с каноническим Risk Manager, неизменяемым журналом проводок, симуляцией жизненного цикла ордеров (`SUBMITTED -> ACCEPTED -> [PARTIALLY_FILLED] -> FILLED / REJECTED`), начислением комиссий и фандинга, безопасной остановкой (`CLOSE_POSITIONS` / `KEEP_POSITIONS`) и фоновым живым тикером.
+- Реализован интерфейс DEMO-торговли в терминале: вкладка «Демо» в боковой панели, индикатор `DEMO LIVE / PAUSED` в шапке, нижняя панель мониторинга (Позиции, Ордера, Сделки, Проводки, Риск/Допущения) и явная визуальная изоляция виртуальных данных.
+- Добавлены unit/интеграционные тесты и расширены автопроверки (`qa-api.mjs`, `qa-ui.mjs`): `npm run verify` (42/42 тестов, 8/8 API QA) и `npm run qa:ui` (10/10 UI QA + визуальная проверка `desktop-paper-demo.png`).
+
 ## 27.12.2026 — Фаза 2 (часть 1): Движок стратегий и первая стратегия EMA Crossover
 - Определены единые контракты стратегий (`StrategyDefinitionMeta`, `StrategyIntent`, `StrategyOverlaySeries`, `StrategyLifecycleState`) в `packages/shared`.
 - Реализован детерминированный движок и стратегия `EMA Crossover v1.0.0` (поддержка `Long + Short`, `long-only`, `short-only`, 3 пресета, строгая валидация параметров) + эндпоинты `/api/v1/strategies`, `/validate`, `/evaluate`.

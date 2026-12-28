@@ -6,6 +6,8 @@ import {
   type MarketId,
   type MarketInfo,
   type MarketSpecsResponse,
+  type PaperStateResponse,
+  type PaperStopBehavior,
   type StrategyDefinitionMeta,
   type StrategyIntent,
   type StrategyLifecycleState,
@@ -15,10 +17,20 @@ import {
   type SymbolInfo,
   type Timeframe,
 } from '@ots/shared';
-import { Activity, AlertCircle, FlaskConical, RefreshCw, Star, X } from 'lucide-react';
+import { Activity, AlertCircle, FlaskConical, RefreshCw, Star, Wallet, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchMarketSpecs, runBacktestApi } from '../../services/api/backtestApi';
 import { fetchCandles, fetchMarkets, fetchSymbols } from '../../services/api/marketApi';
+import {
+  closePaperPositionApi,
+  fetchPaperState,
+  pausePaperSessionApi,
+  resetPaperAccountApi,
+  resumePaperSessionApi,
+  startPaperSessionApi,
+  stopPaperSessionApi,
+  tickPaperSessionApi,
+} from '../../services/api/paperApi';
 import {
   evaluateStrategy,
   fetchStrategies,
@@ -38,6 +50,8 @@ import {
 } from '../../storage/localSettings';
 import { BacktestPanel } from '../backtesting/BacktestPanel';
 import { BacktestReportPanel } from '../backtesting/BacktestReportPanel';
+import { PaperMonitorPanel } from '../paper-trading/PaperMonitorPanel';
+import { PaperTradingPanel } from '../paper-trading/PaperTradingPanel';
 import { StrategyPanel } from '../strategies/StrategyPanel';
 import { StrategyPickerModal } from '../strategies/StrategyPickerModal';
 import { WatchlistPanel } from '../watchlist/WatchlistPanel';
@@ -114,7 +128,9 @@ export function TerminalPage() {
   const [isWatchlistOpen, setIsWatchlistOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
   );
-  const [sidebarTab, setSidebarTab] = useState<'watchlist' | 'strategies' | 'backtest'>('watchlist');
+  const [sidebarTab, setSidebarTab] = useState<'watchlist' | 'strategies' | 'backtest' | 'paper'>(
+    'watchlist',
+  );
   const [isMarketSelectorOpen, setIsMarketSelectorOpen] = useState(false);
   const [selectorMarket, setSelectorMarket] = useState<MarketId>(prefs.market);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -157,6 +173,13 @@ export function TerminalPage() {
   const [backtestReport, setBacktestReport] = useState<BacktestResponse | null>(null);
   const [isBacktestRunning, setIsBacktestRunning] = useState(false);
   const [backtestError, setBacktestError] = useState<string | null>(null);
+
+  // Paper Trading DEMO state (Phase 4)
+  const [paperState, setPaperState] = useState<PaperStateResponse | null>(null);
+  const [paperStopBehavior, setPaperStopBehavior] = useState<PaperStopBehavior>('CLOSE_POSITIONS');
+  const [isPaperBusy, setIsPaperBusy] = useState(false);
+  const [paperError, setPaperError] = useState<string | null>(null);
+  const [showPaperMonitor, setShowPaperMonitor] = useState(false);
 
   const [activeTool, setActiveTool] = useState<DrawingTool>('pointer');
   const [measureSummary, setMeasureSummary] = useState<string | null>(null);
@@ -255,6 +278,18 @@ export function TerminalPage() {
       })
       .catch(() => {
         // Non-fatal if strategy catalog temporarily unavailable
+      });
+
+    void fetchPaperState(controller.signal)
+      .then((res) => {
+        if (!res?.account) return;
+        setPaperState(res);
+        if (res.session?.status === 'running' || res.session?.status === 'paused') {
+          setShowPaperMonitor(true);
+        }
+      })
+      .catch(() => {
+        // Non-fatal if paper state temporarily unavailable
       });
 
     return () => controller.abort();
@@ -634,6 +669,127 @@ export function TerminalPage() {
     backtestConfig,
   ]);
 
+  // Poll DEMO paper trading state while a session is running or paused
+  useEffect(() => {
+    const status = paperState?.session?.status;
+    if (status !== 'running' && status !== 'paused') return;
+    const timer = window.setInterval(() => {
+      void fetchPaperState()
+        .then((res) => setPaperState(res))
+        .catch(() => {});
+    }, 5_000);
+    return () => window.clearInterval(timer);
+  }, [paperState?.session?.status]);
+
+  const handleStartPaper = useCallback(() => {
+    if (!selectedStrategyId || strategyValidationErrors.length > 0) return;
+    setIsPaperBusy(true);
+    setPaperError(null);
+    void startPaperSessionApi({
+      strategyId: selectedStrategyId,
+      market: prefs.market,
+      symbol: prefs.symbol,
+      timeframe: prefs.timeframe,
+      params: strategyParams,
+      execution: backtestConfig,
+      stopBehavior: paperStopBehavior,
+    })
+      .then((res) => {
+        setPaperState(res);
+        setShowPaperMonitor(true);
+        setBacktestReport(null);
+        setStrategyOverlays(res.overlays);
+        setStrategyIntents(res.intents);
+        setStrategyPriceLines(res.priceLines);
+        setShowStrategyOnChart(true);
+      })
+      .catch((err: unknown) => {
+        setPaperError(err instanceof Error ? err.message : 'Ошибка запуска DEMO-сессии');
+      })
+      .finally(() => setIsPaperBusy(false));
+  }, [
+    selectedStrategyId,
+    strategyValidationErrors.length,
+    prefs.market,
+    prefs.symbol,
+    prefs.timeframe,
+    strategyParams,
+    backtestConfig,
+    paperStopBehavior,
+  ]);
+
+  const handlePausePaper = useCallback(() => {
+    setIsPaperBusy(true);
+    setPaperError(null);
+    void pausePaperSessionApi()
+      .then(setPaperState)
+      .catch((err: unknown) => {
+        setPaperError(err instanceof Error ? err.message : 'Ошибка паузы DEMO-сессии');
+      })
+      .finally(() => setIsPaperBusy(false));
+  }, []);
+
+  const handleResumePaper = useCallback(() => {
+    setIsPaperBusy(true);
+    setPaperError(null);
+    void resumePaperSessionApi()
+      .then(setPaperState)
+      .catch((err: unknown) => {
+        setPaperError(err instanceof Error ? err.message : 'Ошибка возобновления DEMO-сессии');
+      })
+      .finally(() => setIsPaperBusy(false));
+  }, []);
+
+  const handleStopPaper = useCallback(() => {
+    setIsPaperBusy(true);
+    setPaperError(null);
+    void stopPaperSessionApi({ stopBehavior: paperStopBehavior })
+      .then(setPaperState)
+      .catch((err: unknown) => {
+        setPaperError(err instanceof Error ? err.message : 'Ошибка остановки DEMO-сессии');
+      })
+      .finally(() => setIsPaperBusy(false));
+  }, [paperStopBehavior]);
+
+  const handleTickPaper = useCallback(() => {
+    setIsPaperBusy(true);
+    setPaperError(null);
+    void tickPaperSessionApi()
+      .then((res) => {
+        setPaperState(res);
+        setShowPaperMonitor(true);
+        if (res.overlays.length > 0) setStrategyOverlays(res.overlays);
+        if (res.intents.length > 0) setStrategyIntents(res.intents);
+        if (res.priceLines.length > 0) setStrategyPriceLines(res.priceLines);
+      })
+      .catch((err: unknown) => {
+        setPaperError(err instanceof Error ? err.message : 'Ошибка обновления DEMO-тика');
+      })
+      .finally(() => setIsPaperBusy(false));
+  }, []);
+
+  const handleClosePaperPosition = useCallback((symbol: string) => {
+    setIsPaperBusy(true);
+    setPaperError(null);
+    void closePaperPositionApi({ symbol })
+      .then(setPaperState)
+      .catch((err: unknown) => {
+        setPaperError(err instanceof Error ? err.message : 'Ошибка закрытия DEMO-позиции');
+      })
+      .finally(() => setIsPaperBusy(false));
+  }, []);
+
+  const handleResetPaper = useCallback(() => {
+    setIsPaperBusy(true);
+    setPaperError(null);
+    void resetPaperAccountApi({ initialCapital: backtestConfig.initialCapital })
+      .then(setPaperState)
+      .catch((err: unknown) => {
+        setPaperError(err instanceof Error ? err.message : 'Ошибка сброса DEMO-счёта');
+      })
+      .finally(() => setIsPaperBusy(false));
+  }, [backtestConfig.initialCapital]);
+
   const handleStopStrategy = useCallback(() => {
     setStrategyLifecycle('stopped');
     setStrategyIntents([]);
@@ -669,6 +825,8 @@ export function TerminalPage() {
         lastUpdatedAt={lastUpdatedAt}
         errorMessage={errorMessage}
         isFullscreen={isFullscreen}
+        paperStatus={paperState?.session?.status ?? null}
+        paperEquity={paperState?.account?.equity ?? null}
         onOpenMarketSelector={() => {
           setSelectorMarket(prefs.market);
           setIsMarketSelectorOpen(true);
@@ -679,6 +837,11 @@ export function TerminalPage() {
         onOpenSettings={() => setIsSettingsOpen(true)}
         onToggleFullscreen={handleToggleFullscreen}
         onToggleWatchlist={() => setIsWatchlistOpen((v) => !v)}
+        onOpenPaperTab={() => {
+          setSidebarTab('paper');
+          setIsWatchlistOpen(true);
+          setShowPaperMonitor(true);
+        }}
       />
 
       {/* Non-blocking error/stale banner when candles are already visible */}
@@ -741,7 +904,9 @@ export function TerminalPage() {
                     showStrategyOnChart &&
                     (strategyLifecycle === 'running' ||
                       strategyLifecycle === 'paused' ||
-                      backtestReport !== null)
+                      backtestReport !== null ||
+                      paperState?.session?.status === 'running' ||
+                      paperState?.session?.status === 'paused')
                       ? strategyOverlays
                       : []
                   }
@@ -749,7 +914,9 @@ export function TerminalPage() {
                     showStrategyOnChart &&
                     (strategyLifecycle === 'running' ||
                       strategyLifecycle === 'paused' ||
-                      backtestReport !== null)
+                      backtestReport !== null ||
+                      paperState?.session?.status === 'running' ||
+                      paperState?.session?.status === 'paused')
                       ? strategyIntents
                       : []
                   }
@@ -757,7 +924,9 @@ export function TerminalPage() {
                     showStrategyOnChart &&
                     (strategyLifecycle === 'running' ||
                       strategyLifecycle === 'paused' ||
-                      backtestReport !== null)
+                      backtestReport !== null ||
+                      paperState?.session?.status === 'running' ||
+                      paperState?.session?.status === 'paused')
                       ? strategyPriceLines
                       : []
                   }
@@ -776,6 +945,16 @@ export function TerminalPage() {
               onClose={() => setBacktestReport(null)}
             />
           ) : null}
+
+          {showPaperMonitor && paperState && !backtestReport ? (
+            <PaperMonitorPanel
+              paperState={paperState}
+              pricePrecision={pricePrecision}
+              isBusy={isPaperBusy}
+              onClosePosition={handleClosePaperPosition}
+              onDismiss={() => setShowPaperMonitor(false)}
+            />
+          ) : null}
         </div>
 
         {isWatchlistOpen ? (
@@ -783,10 +962,10 @@ export function TerminalPage() {
             aria-label="Боковая панель терминала"
             className="glass-panel fixed inset-y-2 right-2 z-40 flex w-72 flex-col overflow-hidden rounded-2xl border lg:static lg:z-auto lg:w-72"
           >
-            {/* Unified Right Sidebar Tabs: Watchlist | Strategies | Backtest */}
+            {/* Unified Right Sidebar Tabs: Watchlist | Strategies | Backtest | DEMO Paper */}
             <div className="flex items-center justify-between gap-1.5 border-b border-white/40 px-2 py-2 dark:border-white/10">
               <div
-                className="glass-control grid flex-1 grid-cols-3 rounded-xl p-0.5"
+                className="glass-control grid flex-1 grid-cols-4 rounded-xl p-0.5"
                 role="tablist"
                 aria-label="Разделы боковой панели"
               >
@@ -795,14 +974,14 @@ export function TerminalPage() {
                   role="tab"
                   aria-selected={sidebarTab === 'watchlist'}
                   onClick={() => setSidebarTab('watchlist')}
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition-all ${
+                  className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-medium transition-all ${
                     sidebarTab === 'watchlist'
                       ? 'glass-active-pill'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
-                  <Star className="h-3 w-3" />
-                  <span>Пары</span>
+                  <Star className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Пары</span>
                 </button>
                 <button
                   type="button"
@@ -810,14 +989,14 @@ export function TerminalPage() {
                   aria-selected={sidebarTab === 'strategies'}
                   onClick={() => setSidebarTab('strategies')}
                   data-testid="sidebar-tab-strategies"
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition-all ${
+                  className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-medium transition-all ${
                     sidebarTab === 'strategies'
                       ? 'glass-active-pill'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
-                  <Activity className="h-3 w-3" />
-                  <span>Стратегии</span>
+                  <Activity className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Алго</span>
                 </button>
                 <button
                   type="button"
@@ -825,14 +1004,29 @@ export function TerminalPage() {
                   aria-selected={sidebarTab === 'backtest'}
                   onClick={() => setSidebarTab('backtest')}
                   data-testid="sidebar-tab-backtest"
-                  className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition-all ${
+                  className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-medium transition-all ${
                     sidebarTab === 'backtest'
                       ? 'glass-active-pill'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
-                  <FlaskConical className="h-3 w-3" />
-                  <span>Бэктест</span>
+                  <FlaskConical className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Тест</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sidebarTab === 'paper'}
+                  onClick={() => setSidebarTab('paper')}
+                  data-testid="sidebar-tab-paper"
+                  className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-medium transition-all ${
+                    sidebarTab === 'paper'
+                      ? 'glass-active-pill'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  <Wallet className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Демо</span>
                 </button>
               </div>
 
@@ -882,7 +1076,7 @@ export function TerminalPage() {
                 onStop={handleStopStrategy}
                 onToggleShowOnChart={() => setShowStrategyOnChart((v) => !v)}
               />
-            ) : (
+            ) : sidebarTab === 'backtest' ? (
               <BacktestPanel
                 strategy={selectedStrategy}
                 symbol={prefs.symbol}
@@ -899,10 +1093,32 @@ export function TerminalPage() {
                 onChangeConfig={setBacktestConfig}
                 onRun={handleRunBacktest}
               />
+            ) : (
+              <PaperTradingPanel
+                strategy={selectedStrategy}
+                symbol={prefs.symbol}
+                marketLabel={marketLabel}
+                timeframe={prefs.timeframe}
+                config={backtestConfig}
+                stopBehavior={paperStopBehavior}
+                marketSpecs={marketSpecs}
+                paperState={paperState}
+                isBusy={isPaperBusy}
+                error={paperError}
+                hasValidationErrors={strategyValidationErrors.length > 0}
+                onChangeConfig={setBacktestConfig}
+                onChangeStopBehavior={setPaperStopBehavior}
+                onStart={handleStartPaper}
+                onPause={handlePausePaper}
+                onResume={handleResumePaper}
+                onStop={handleStopPaper}
+                onTick={handleTickPaper}
+                onReset={handleResetPaper}
+              />
             )}
 
             <div className="border-t border-white/40 px-3 py-2 text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
-              v0.3 · Бэктест · Реальные комиссии и фандинг
+              v0.4 · Стратегии · Бэктест · DEMO
             </div>
           </aside>
         ) : null}

@@ -23,6 +23,8 @@ interface TerminalHeaderProps {
   lastUpdatedAt: number | null;
   errorMessage: string | null;
   isFullscreen: boolean;
+  paperStatus?: 'idle' | 'running' | 'paused' | 'stopped' | 'error' | null;
+  paperEquity?: number | null;
   onOpenMarketSelector: () => void;
   onToggleFavorite: () => void;
   onChangeTimeframe: (tf: Timeframe) => void;
@@ -30,6 +32,7 @@ interface TerminalHeaderProps {
   onOpenSettings: () => void;
   onToggleFullscreen: () => void;
   onToggleWatchlist: () => void;
+  onOpenPaperTab?: () => void;
 }
 
 export function TerminalHeader({
@@ -44,6 +47,8 @@ export function TerminalHeader({
   lastUpdatedAt,
   errorMessage,
   isFullscreen,
+  paperStatus,
+  paperEquity,
   onOpenMarketSelector,
   onToggleFavorite,
   onChangeTimeframe,
@@ -51,6 +56,7 @@ export function TerminalHeader({
   onOpenSettings,
   onToggleFullscreen,
   onToggleWatchlist,
+  onOpenPaperTab,
 }: TerminalHeaderProps) {
   return (
     <header className="glass-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2">
@@ -113,6 +119,30 @@ export function TerminalHeader({
       </div>
 
       <div className="flex items-center gap-1.5">
+        {paperStatus === 'running' || paperStatus === 'paused' ? (
+          <button
+            type="button"
+            onClick={onOpenPaperTab}
+            data-testid="header-demo-badge"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold tracking-wide transition-colors ${
+              paperStatus === 'running'
+                ? 'border-amber-500/50 bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                : 'border-slate-400/40 bg-slate-500/15 text-slate-700 dark:text-slate-200'
+            }`}
+            title="Активна виртуальная DEMO-сессия"
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                paperStatus === 'running' ? 'animate-pulse bg-emerald-500' : 'bg-amber-400'
+              }`}
+            />
+            <span>DEMO {paperStatus === 'running' ? 'LIVE' : 'PAUSED'}</span>
+            {paperEquity !== null && paperEquity !== undefined ? (
+              <span className="hidden font-mono sm:inline">${paperEquity.toFixed(2)}</span>
+            ) : null}
+          </button>
+        ) : null}
+
         <MarketDataStatus
           status={status}
           lastUpdatedAt={lastUpdatedAt}

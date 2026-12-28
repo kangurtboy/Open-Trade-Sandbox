@@ -249,9 +249,30 @@ async function main() {
         await page.screenshot({ path: btShot, fullPage: false });
         screenshots.push(btShot);
 
-        // Close report panel before mobile viewport check
+        // Close report panel before paper trading check
         await page.getByRole('button', { name: 'Закрыть отчёт' }).click();
         return { reportRendered: true };
+      }),
+    );
+
+    checks.push(
+      await runCheck('DEMO Paper Trading tab, live session start, monitor & stop', async () => {
+        await page.getByTestId('sidebar-tab-paper').click();
+        await page.waitForSelector('[data-testid="paper-start-button"]', { timeout: 5_000 });
+        await page.getByTestId('paper-start-button').click();
+        await page.waitForSelector('[data-testid="paper-monitor-panel"]', { timeout: 20_000 });
+        await page.waitForSelector('[data-testid="header-demo-badge"]', { timeout: 10_000 });
+        await sleep(300);
+
+        const paperShot = resolve(REPORT_DIR, 'desktop-paper-demo.png');
+        await page.screenshot({ path: paperShot, fullPage: false });
+        screenshots.push(paperShot);
+
+        // Stop DEMO session and dismiss monitor before light/mobile checks
+        await page.getByTestId('paper-stop-button').click();
+        await sleep(250);
+        await page.getByRole('button', { name: 'Скрыть монитор DEMO' }).click();
+        return { demoBadgeVisible: true, monitorRendered: true };
       }),
     );
 

@@ -5,6 +5,8 @@ import { loadConfig, type ServerConfig } from '../config/env.js';
 import { registerBacktestRoutes } from '../modules/backtesting/routes.js';
 import { registerMarketDataRoutes } from '../modules/market-data/routes.js';
 import { MarketDataService } from '../modules/market-data/service.js';
+import { registerPaperTradingRoutes } from '../modules/paper-trading/routes.js';
+import { PaperTradingService } from '../modules/paper-trading/service.js';
 import { StrategyRegistry } from '../modules/strategy-catalog/registry.js';
 import { registerStrategyRoutes } from '../modules/strategy-catalog/routes.js';
 import { createDefaultProviders } from '../providers/market-data/registry.js';
@@ -42,10 +44,16 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   const providers = options.providers ?? createDefaultProviders(config, options.fetchImpl);
   const marketDataService = new MarketDataService(providers, config.symbolsCacheTtlMs);
   const strategyRegistry = new StrategyRegistry();
+  const paperTradingService = new PaperTradingService(strategyRegistry, marketDataService);
+
+  app.addHook('onClose', async () => {
+    paperTradingService.dispose();
+  });
 
   registerMarketDataRoutes(app, marketDataService);
   registerStrategyRoutes(app, strategyRegistry, marketDataService);
   registerBacktestRoutes(app, strategyRegistry, marketDataService);
+  registerPaperTradingRoutes(app, paperTradingService);
 
   return app;
 }

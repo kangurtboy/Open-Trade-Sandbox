@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchMarketSpecs, runBacktestApi } from '../../services/api/backtestApi';
+import { subscribeLiveKlines } from '../../services/api/liveStream';
 import { fetchCandles, fetchMarkets, fetchSymbols } from '../../services/api/marketApi';
 import {
   closePaperPositionApi,
@@ -52,10 +53,13 @@ import {
   saveWatchlist,
 } from '../../storage/indexedDbCache';
 import {
+  DEFAULT_EXECUTION_CONFIG,
+  loadActiveSessionUi,
   loadHorizontalLevels,
   loadPreferences,
   loadPriceAlerts,
   loadWorkspaceLayout,
+  saveActiveSessionUi,
   saveHorizontalLevels,
   savePreferences,
   savePriceAlerts,
@@ -132,6 +136,7 @@ function getSystemTheme(): ResolvedTheme {
 
 export function TerminalPage() {
   const [prefs, setPrefs] = useState<TerminalPreferences>(() => loadPreferences());
+  const [initialSessionUi] = useState(() => loadActiveSessionUi());
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
   const [markets, setMarkets] = useState<MarketInfo[]>(FALLBACK_MARKETS);
   const [symbolsByMarket, setSymbolsByMarket] = useState<Record<string, SymbolInfo[]>>({});
@@ -140,6 +145,7 @@ export function TerminalPage() {
 
   const [candles, setCandles] = useState<Candle[]>([]);
   const [status, setStatus] = useState<ConnectionStatus>('loading');
+  const [isWsLive, setIsWsLive] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(
@@ -151,60 +157,69 @@ export function TerminalPage() {
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
   );
   const [sidebarTab, setSidebarTab] = useState<'watchlist' | 'strategies' | 'backtest' | 'paper'>(
-    'watchlist',
+    () => initialSessionUi?.sidebarTab ?? 'watchlist',
   );
   const [isMarketSelectorOpen, setIsMarketSelectorOpen] = useState(false);
   const [selectorMarket, setSelectorMarket] = useState<MarketId>(prefs.market);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Strategy Library state (Phase 2)
+  // Strategy Library state (persisted across reloads until user stops/changes)
   const [strategies, setStrategies] = useState<StrategyDefinitionMeta[]>([]);
-  const [selectedStrategyId, setSelectedStrategyId] = useState<string | null>(null);
-  const [strategyParams, setStrategyParams] = useState<Record<string, number | string | boolean>>(
-    {},
+  const [selectedStrategyId, setSelectedStrategyId] = useState<string | null>(
+    () => initialSessionUi?.selectedStrategyId ?? null,
   );
-  const [strategyLifecycle, setStrategyLifecycle] = useState<StrategyLifecycleState>('draft');
+  const [strategyParams, setStrategyParams] = useState<Record<string, number | string | boolean>>(
+    () => initialSessionUi?.strategyParams ?? {},
+  );
+  const [strategyLifecycle, setStrategyLifecycle] = useState<StrategyLifecycleState>(
+    () => initialSessionUi?.strategyLifecycle ?? 'draft',
+  );
   const [strategyValidationErrors, setStrategyValidationErrors] = useState<
     StrategyValidationError[]
   >([]);
-  const [strategyIntents, setStrategyIntents] = useState<StrategyIntent[]>([]);
-  const [strategyOverlays, setStrategyOverlays] = useState<StrategyOverlaySeries[]>([]);
-  const [strategyPriceLines, setStrategyPriceLines] = useState<StrategyPriceLine[]>([]);
-  const [showStrategyOnChart, setShowStrategyOnChart] = useState(true);
+  const [strategyIntents, setStrategyIntents] = useState<StrategyIntent[]>(
+    () => initialSessionUi?.backtestReport?.intents ?? [],
+  );
+  const [strategyOverlays, setStrategyOverlays] = useState<StrategyOverlaySeries[]>(
+    () => initialSessionUi?.backtestReport?.overlays ?? [],
+  );
+  const [strategyPriceLines, setStrategyPriceLines] = useState<StrategyPriceLine[]>(
+    () => initialSessionUi?.backtestReport?.priceLines ?? [],
+  );
+  const [showStrategyOnChart, setShowStrategyOnChart] = useState<boolean>(
+    () => initialSessionUi?.showStrategyOnChart ?? true,
+  );
   const [isEvaluatingStrategy, setIsEvaluatingStrategy] = useState(false);
   const [strategyEvalError, setStrategyEvalError] = useState<string | null>(null);
   const [isStrategyPickerOpen, setIsStrategyPickerOpen] = useState(false);
 
-  // Backtesting state (Phase 3) — default deposit 100 USDT
-  const [backtestLimit, setBacktestLimit] = useState<number>(300);
-  const [backtestConfig, setBacktestConfig] = useState<BacktestExecutionConfig>({
-    initialCapital: 100,
-    positionSizePct: 50,
-    leverage: 5,
-    slippageBps: 2,
-    stopLossPct: 2,
-    takeProfitPct: 4,
-    trailingStopPct: 0,
-    useExchangeFunding: true,
-    riskLimits: {
-      maxLeverage: 20,
-      maxPositionSizePct: 100,
-      maxDrawdownPct: 50,
-    },
-  });
+  // Backtesting state (persisted across reloads until user explicitly closes report)
+  const [backtestLimit, setBacktestLimit] = useState<number>(
+    () => initialSessionUi?.backtestLimit ?? 300,
+  );
+  const [backtestConfig, setBacktestConfig] = useState<BacktestExecutionConfig>(
+    () => initialSessionUi?.backtestConfig ?? DEFAULT_EXECUTION_CONFIG,
+  );
   const [marketSpecs, setMarketSpecs] = useState<MarketSpecsResponse | null>(null);
   const [specsLoading, setSpecsLoading] = useState(false);
-  const [backtestReport, setBacktestReport] = useState<BacktestResponse | null>(null);
+  const [backtestReport, setBacktestReport] = useState<BacktestResponse | null>(
+    () => initialSessionUi?.backtestReport ?? null,
+  );
   const [isBacktestRunning, setIsBacktestRunning] = useState(false);
   const [backtestError, setBacktestError] = useState<string | null>(null);
 
-  // Paper Trading DEMO state (Phase 4)
+  // Paper Trading DEMO state (persisted both on server disk & client UI)
   const [paperState, setPaperState] = useState<PaperStateResponse | null>(null);
-  const [paperStopBehavior, setPaperStopBehavior] = useState<PaperStopBehavior>('CLOSE_POSITIONS');
+  const [paperStopBehavior, setPaperStopBehavior] = useState<PaperStopBehavior>(
+    () => initialSessionUi?.paperStopBehavior ?? 'CLOSE_POSITIONS',
+  );
   const [isPaperBusy, setIsPaperBusy] = useState(false);
   const [paperError, setPaperError] = useState<string | null>(null);
-  const [showPaperMonitor, setShowPaperMonitor] = useState(false);
+  const [showPaperMonitor, setShowPaperMonitor] = useState<boolean>(
+    () => initialSessionUi?.showPaperMonitor ?? false,
+  );
+  const [bottomDrawerTab, setBottomDrawerTab] = useState<'backtest' | 'paper'>('backtest');
 
   // Advanced Terminal state (Phase 5): indicators, split-chart workspace, alerts, compare/sweep modal
   const [workspace, setWorkspace] = useState<WorkspaceLayout>(() => loadWorkspaceLayout());
@@ -233,6 +248,10 @@ export function TerminalPage() {
   const terminalRootRef = useRef<HTMLDivElement>(null);
   const candlesLengthRef = useRef(0);
   candlesLengthRef.current = candles.length;
+  const isFetchingCandlesRef = useRef(false);
+  const consecutiveBgFailuresRef = useRef(0);
+  const isWsLiveRef = useRef(false);
+  isWsLiveRef.current = isWsLive;
   const requestedMarketsRef = useRef<Set<MarketId>>(new Set());
 
   const resolvedTheme: ResolvedTheme =
@@ -307,6 +326,17 @@ export function TerminalPage() {
     void fetchStrategies(controller.signal)
       .then((res) => {
         setStrategies(res.strategies);
+        const savedId = initialSessionUi?.selectedStrategyId;
+        const matched = savedId ? res.strategies.find((s) => s.id === savedId) : undefined;
+        if (matched) {
+          // Restore saved strategy & params without wiping user's active configuration
+          const merged: Record<string, number | string | boolean> = {};
+          for (const field of matched.paramsSchema) {
+            merged[field.key] = initialSessionUi?.strategyParams?.[field.key] ?? field.defaultValue;
+          }
+          setStrategyParams(merged);
+          return;
+        }
         const first = res.strategies[0];
         if (first) {
           setSelectedStrategyId(first.id);
@@ -335,7 +365,7 @@ export function TerminalPage() {
       });
 
     return () => controller.abort();
-  }, []);
+  }, [initialSessionUi]);
 
   // Load symbols for active market, selector market, and any market in watchlist
   const ensureSymbolsLoaded = useCallback((market: MarketId) => {
@@ -354,8 +384,12 @@ export function TerminalPage() {
       .finally(() => setSymbolsLoading(false));
   }, []);
 
+  // Defer background symbol list download by 900ms so initial candlestick chart load gets 100% network priority
   useEffect(() => {
-    ensureSymbolsLoaded(prefs.market);
+    const timer = window.setTimeout(() => {
+      ensureSymbolsLoaded(prefs.market);
+    }, 900);
+    return () => window.clearTimeout(timer);
   }, [prefs.market, ensureSymbolsLoaded]);
 
   useEffect(() => {
@@ -365,9 +399,12 @@ export function TerminalPage() {
   }, [isMarketSelectorOpen, selectorMarket, ensureSymbolsLoaded]);
 
   useEffect(() => {
-    for (const item of watchlist) {
-      ensureSymbolsLoaded(item.market);
-    }
+    const timer = window.setTimeout(() => {
+      for (const item of watchlist) {
+        ensureSymbolsLoaded(item.market);
+      }
+    }, 2500);
+    return () => window.clearTimeout(timer);
   }, [watchlist, ensureSymbolsLoaded]);
 
   // Return to pointer tool on Escape
@@ -387,13 +424,45 @@ export function TerminalPage() {
     setMeasureSummary(null);
   }, [prefs.market, prefs.symbol]);
 
-  // Fetch candles with cache hydration + REST polling + stale/error handling
+  // Persist active Strategy, Backtest report, and DEMO UI state across browser reloads until user explicitly stops/closes
+  useEffect(() => {
+    saveActiveSessionUi({
+      sidebarTab,
+      selectedStrategyId,
+      strategyParams,
+      strategyLifecycle,
+      showStrategyOnChart,
+      backtestLimit,
+      backtestConfig,
+      backtestReport,
+      paperStopBehavior,
+      showPaperMonitor,
+    });
+  }, [
+    sidebarTab,
+    selectedStrategyId,
+    strategyParams,
+    strategyLifecycle,
+    showStrategyOnChart,
+    backtestLimit,
+    backtestConfig,
+    backtestReport,
+    paperStopBehavior,
+    showPaperMonitor,
+  ]);
+
+  // Fetch candles with in-flight mutex, incremental delta merge (limit=5 on background sync), and zero error-banner spam
   const loadCandles = useCallback(
     async (opts?: { isBackground?: boolean; signal?: AbortSignal }) => {
       const isBg = opts?.isBackground ?? false;
 
       if (!isBrowserOnline) {
-        setStatus(candlesLengthRef.current > 0 ? 'offline' : 'offline');
+        setStatus('offline');
+        return;
+      }
+
+      // Never stack overlapping background requests!
+      if (isBg && isFetchingCandlesRef.current) {
         return;
       }
 
@@ -401,16 +470,34 @@ export function TerminalPage() {
         setStatus('loading');
       }
 
+      isFetchingCandlesRef.current = true;
       try {
+        const fetchLimit = isBg && candlesLengthRef.current >= 30 ? 5 : 300;
         const res = await fetchCandles({
           market: prefs.market,
           symbol: prefs.symbol,
           timeframe: prefs.timeframe,
-          limit: 300,
+          limit: fetchLimit,
           signal: opts?.signal,
         });
 
-        setCandles(res.candles);
+        consecutiveBgFailuresRef.current = 0;
+
+        setCandles((prev) => {
+          if (!isBg || prev.length < 30 || fetchLimit >= 100) {
+            void saveCachedCandles(prefs.market, prefs.symbol, prefs.timeframe, res.candles);
+            return res.candles;
+          }
+          // Merge incremental 5-candle delta smoothly for 60fps series.update()
+          const byTime = new Map<number, Candle>();
+          for (const c of prev) byTime.set(c.time, c);
+          for (const c of res.candles) byTime.set(c.time, c);
+          const merged = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+          const trimmed = merged.length > 500 ? merged.slice(merged.length - 500) : merged;
+          void saveCachedCandles(prefs.market, prefs.symbol, prefs.timeframe, trimmed);
+          return trimmed;
+        });
+
         setLastUpdatedAt(Date.now());
         setErrorMessage(null);
         setStatus('online');
@@ -418,27 +505,37 @@ export function TerminalPage() {
         if (!isBg) {
           setFitTrigger((n) => n + 1);
         }
-
-        void saveCachedCandles(prefs.market, prefs.symbol, prefs.timeframe, res.candles);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
         }
         const msg = err instanceof Error ? err.message : 'Ошибка загрузки свечей';
-        setErrorMessage(msg);
-        // Never wipe already rendered candles on background refresh failure
-        setStatus(candlesLengthRef.current > 0 ? 'stale' : 'error');
+
+        if (!isBg || candlesLengthRef.current === 0) {
+          setErrorMessage(msg);
+          setStatus(candlesLengthRef.current > 0 ? 'stale' : 'error');
+        } else {
+          // On background refreshes, stay calm — never flash annoying timeout banners unless 3+ consecutive polls fail while WS is offline!
+          consecutiveBgFailuresRef.current += 1;
+          if (!isWsLiveRef.current && consecutiveBgFailuresRef.current >= 3) {
+            setStatus('stale');
+          }
+        }
+      } finally {
+        isFetchingCandlesRef.current = false;
       }
     },
     [prefs.market, prefs.symbol, prefs.timeframe, isBrowserOnline],
   );
 
-  // Hydrate from IndexedDB cache on pair/timeframe change, then fetch fresh candles & start polling
+  // Hydrate from IndexedDB cache, fetch history once, subscribe to LIVE WebSocket stream, and run gentle fallback sync
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
+    consecutiveBgFailuresRef.current = 0;
 
     setCandles([]);
+    setIsWsLive(false);
     setErrorMessage(null);
     setStatus(isBrowserOnline ? 'loading' : 'offline');
 
@@ -453,29 +550,62 @@ export function TerminalPage() {
       void loadCandles({ isBackground: false, signal: controller.signal });
     });
 
-    const intervalMs = getPollingIntervalMs(prefs.timeframe);
+    // Live exchange WebSocket stream for sub-second 60fps real-time candle ticks ("в прямом эфире")
+    const unsubscribeWs = subscribeLiveKlines(prefs.market, prefs.symbol, prefs.timeframe, {
+      onStatusChange: (connected) => {
+        if (cancelled) return;
+        setIsWsLive(connected);
+        if (connected) {
+          setErrorMessage(null);
+          setStatus('online');
+        }
+      },
+      onCandle: (liveCandle) => {
+        if (cancelled) return;
+        setLastUpdatedAt(Date.now());
+        setStatus('online');
+        setErrorMessage(null);
+        setCandles((prev) => {
+          if (prev.length === 0) return prev;
+          const last = prev[prev.length - 1]!;
+          if (liveCandle.time === last.time) {
+            const copy = prev.slice();
+            copy[copy.length - 1] = liveCandle;
+            return copy;
+          }
+          if (liveCandle.time > last.time) {
+            const next = [...prev, liveCandle];
+            return next.length > 500 ? next.slice(next.length - 500) : next;
+          }
+          return prev;
+        });
+      },
+    });
+
+    // Gentle fallback delta sync (only polls every 15s when WS is offline, or every 60s when WS is live)
     const pollId = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void loadCandles({ isBackground: true });
-      }
-    }, intervalMs);
+      if (document.visibilityState !== 'visible') return;
+      if (isWsLiveRef.current) return;
+      void loadCandles({ isBackground: true });
+    }, Math.max(12_000, getPollingIntervalMs(prefs.timeframe)));
 
     return () => {
       cancelled = true;
       controller.abort();
+      unsubscribeWs();
       window.clearInterval(pollId);
     };
   }, [prefs.market, prefs.symbol, prefs.timeframe, isBrowserOnline, loadCandles]);
 
-  // Mark data as stale if no update for > 2.5x polling interval
+  // Mark data as stale only if no update for > 90 seconds while WebSocket is offline
   useEffect(() => {
-    if (!lastUpdatedAt || status !== 'online') return;
-    const staleThreshold = getPollingIntervalMs(prefs.timeframe) * 2.5;
+    if (!lastUpdatedAt || status !== 'online' || isWsLive) return;
+    const staleThreshold = Math.max(90_000, getPollingIntervalMs(prefs.timeframe) * 4);
     const timer = window.setTimeout(() => {
       setStatus('stale');
     }, staleThreshold);
     return () => window.clearTimeout(timer);
-  }, [lastUpdatedAt, status, prefs.timeframe]);
+  }, [lastUpdatedAt, status, isWsLive, prefs.timeframe]);
 
   const symbolLookup = useMemo(() => {
     const map = new Map<string, SymbolInfo>();
@@ -691,6 +821,7 @@ export function TerminalPage() {
     })
       .then((res) => {
         setBacktestReport(res);
+        setBottomDrawerTab('backtest');
         setStrategyOverlays(res.overlays);
         setStrategyIntents(res.intents);
         setStrategyPriceLines(res.priceLines);
@@ -739,7 +870,7 @@ export function TerminalPage() {
       .then((res) => {
         setPaperState(res);
         setShowPaperMonitor(true);
-        setBacktestReport(null);
+        setBottomDrawerTab('paper');
         setStrategyOverlays(res.overlays);
         setStrategyIntents(res.intents);
         setStrategyPriceLines(res.priceLines);
@@ -960,6 +1091,7 @@ export function TerminalPage() {
         pricePrecision={pricePrecision}
         isFavorite={isFavorite}
         status={status}
+        isLiveStream={isWsLive}
         lastUpdatedAt={lastUpdatedAt}
         errorMessage={errorMessage}
         isFullscreen={isFullscreen}
@@ -1142,7 +1274,36 @@ export function TerminalPage() {
             ) : null}
           </div>
 
-          {backtestReport ? (
+          {/* Coexisting Backtest Report + DEMO Monitor (both preserved simultaneously across reloads!) */}
+          {backtestReport && showPaperMonitor && paperState ? (
+            <div className="flex items-center gap-1 px-1">
+              <button
+                type="button"
+                onClick={() => setBottomDrawerTab('backtest')}
+                className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                  bottomDrawerTab === 'backtest'
+                    ? 'glass-active-pill'
+                    : 'glass-control text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                Отчёт бэктеста ({backtestReport.snapshot.symbol})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBottomDrawerTab('paper')}
+                className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                  bottomDrawerTab === 'paper'
+                    ? 'glass-active-pill'
+                    : 'glass-control text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                DEMO Монитор (${paperState.account.equity.toFixed(2)})
+              </button>
+            </div>
+          ) : null}
+
+          {backtestReport &&
+          (!showPaperMonitor || !paperState || bottomDrawerTab === 'backtest') ? (
             <BacktestReportPanel
               report={backtestReport}
               pricePrecision={pricePrecision}
@@ -1158,7 +1319,9 @@ export function TerminalPage() {
             />
           ) : null}
 
-          {showPaperMonitor && paperState && !backtestReport ? (
+          {showPaperMonitor &&
+          paperState &&
+          (!backtestReport || bottomDrawerTab === 'paper') ? (
             <PaperMonitorPanel
               paperState={paperState}
               pricePrecision={pricePrecision}

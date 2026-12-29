@@ -3,6 +3,7 @@ import type { ConnectionStatus } from '../types';
 
 interface MarketDataStatusProps {
   status: ConnectionStatus;
+  isLiveStream?: boolean;
   lastUpdatedAt: number | null;
   errorMessage: string | null;
   onRetry: () => void;
@@ -19,6 +20,7 @@ function formatTime(ts: number | null): string {
 
 export function MarketDataStatus({
   status,
+  isLiveStream = false,
   lastUpdatedAt,
   errorMessage,
   onRetry,
@@ -58,7 +60,7 @@ export function MarketDataStatus({
         ) : (
           <Wifi className="h-3.5 w-3.5" />
         )}
-        <span>{labels[status]}</span>
+        <span>{status === 'online' && isLiveStream ? 'Актуально · WS' : labels[status]}</span>
         {lastUpdatedAt ? (
           <span className="hidden text-[11px] opacity-80 sm:inline">
             {formatTime(lastUpdatedAt)}

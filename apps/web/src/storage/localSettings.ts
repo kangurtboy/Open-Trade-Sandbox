@@ -1,4 +1,11 @@
-import { isValidMarketId, isValidTimeframe } from '@ots/shared';
+import {
+  isValidMarketId,
+  isValidTimeframe,
+  type BacktestExecutionConfig,
+  type BacktestResponse,
+  type PaperStopBehavior,
+  type StrategyLifecycleState,
+} from '@ots/shared';
 import {
   DEFAULT_CHART_SETTINGS,
   DEFAULT_PREFERENCES,
@@ -94,6 +101,92 @@ export function savePriceAlerts(alerts: PriceAlert[]): void {
     window.localStorage.setItem(ALERTS_KEY, JSON.stringify(alerts.slice(0, 50)));
   } catch {
     // Ignore storage errors
+  }
+}
+
+const ACTIVE_SESSION_UI_KEY = 'ots:v1:active-session-ui';
+
+export interface PersistedActiveSessionUi {
+  sidebarTab: 'watchlist' | 'strategies' | 'backtest' | 'paper';
+  selectedStrategyId: string | null;
+  strategyParams: Record<string, number | string | boolean>;
+  strategyLifecycle: StrategyLifecycleState;
+  showStrategyOnChart: boolean;
+  backtestLimit: number;
+  backtestConfig: BacktestExecutionConfig;
+  backtestReport: BacktestResponse | null;
+  paperStopBehavior: PaperStopBehavior;
+  showPaperMonitor: boolean;
+}
+
+export const DEFAULT_EXECUTION_CONFIG: BacktestExecutionConfig = {
+  initialCapital: 100,
+  positionSizePct: 50,
+  leverage: 5,
+  slippageBps: 2,
+  stopLossPct: 2,
+  takeProfitPct: 4,
+  trailingStopPct: 0,
+  useExchangeFunding: true,
+  riskLimits: {
+    maxLeverage: 20,
+    maxPositionSizePct: 100,
+    maxDrawdownPct: 50,
+  },
+};
+
+export function loadActiveSessionUi(): PersistedActiveSessionUi | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_SESSION_UI_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedActiveSessionUi>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const validTabs = ['watchlist', 'strategies', 'backtest', 'paper'] as const;
+    const sidebarTab = validTabs.includes(parsed.sidebarTab as (typeof validTabs)[number])
+      ? (parsed.sidebarTab as PersistedActiveSessionUi['sidebarTab'])
+      : 'watchlist';
+    return {
+      sidebarTab,
+      selectedStrategyId:
+        typeof parsed.selectedStrategyId === 'string' ? parsed.selectedStrategyId : null,
+      strategyParams:
+        parsed.strategyParams && typeof parsed.strategyParams === 'object'
+          ? parsed.strategyParams
+          : {},
+      strategyLifecycle:
+        typeof parsed.strategyLifecycle === 'string'
+          ? parsed.strategyLifecycle
+          : 'validated',
+      showStrategyOnChart:
+        typeof parsed.showStrategyOnChart === 'boolean' ? parsed.showStrategyOnChart : true,
+      backtestLimit:
+        typeof parsed.backtestLimit === 'number' && parsed.backtestLimit >= 50
+          ? parsed.backtestLimit
+          : 300,
+      backtestConfig:
+        parsed.backtestConfig && typeof parsed.backtestConfig === 'object'
+          ? { ...DEFAULT_EXECUTION_CONFIG, ...parsed.backtestConfig }
+          : DEFAULT_EXECUTION_CONFIG,
+      backtestReport:
+        parsed.backtestReport &&
+        typeof parsed.backtestReport === 'object' &&
+        'metrics' in parsed.backtestReport
+          ? parsed.backtestReport
+          : null,
+      paperStopBehavior:
+        parsed.paperStopBehavior === 'KEEP_POSITIONS' ? 'KEEP_POSITIONS' : 'CLOSE_POSITIONS',
+      showPaperMonitor: Boolean(parsed.showPaperMonitor),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveSessionUi(state: PersistedActiveSessionUi): void {
+  try {
+    window.localStorage.setItem(ACTIVE_SESSION_UI_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota errors
   }
 }
 

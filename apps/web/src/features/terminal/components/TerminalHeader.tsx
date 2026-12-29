@@ -23,6 +23,7 @@ interface TerminalHeaderProps {
   pricePrecision: number;
   isFavorite: boolean;
   status: ConnectionStatus;
+  isLiveStream?: boolean;
   lastUpdatedAt: number | null;
   errorMessage: string | null;
   isFullscreen: boolean;
@@ -52,6 +53,7 @@ export function TerminalHeader({
   pricePrecision,
   isFavorite,
   status,
+  isLiveStream = false,
   lastUpdatedAt,
   errorMessage,
   isFullscreen,
@@ -158,6 +160,7 @@ export function TerminalHeader({
 
         <MarketDataStatus
           status={status}
+          isLiveStream={isLiveStream}
           lastUpdatedAt={lastUpdatedAt}
           errorMessage={errorMessage}
           onRetry={onRetry}

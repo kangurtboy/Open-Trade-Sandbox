@@ -10,6 +10,7 @@ import { loadConfig, type ServerConfig } from '../config/env.js';
 import { createAiResearchProvider } from '../modules/ai-assistant/provider.js';
 import { registerAiAssistantRoutes } from '../modules/ai-assistant/routes.js';
 import { registerBacktestRoutes } from '../modules/backtesting/routes.js';
+import { registerDiagnosticsRoutes } from '../modules/diagnostics/routes.js';
 import { registerSecurityRoutes } from '../modules/exchange-accounts/routes.js';
 import { SecurityAndAccountsService } from '../modules/exchange-accounts/service.js';
 import { registerRunnerRoutes } from '../modules/live-execution/routes.js';
@@ -23,6 +24,7 @@ import { registerStrategyRoutes } from '../modules/strategy-catalog/routes.js';
 import { registerStrategyLabRoutes } from '../modules/strategy-lab/routes.js';
 import { createDefaultProviders } from '../providers/market-data/registry.js';
 import type { MarketDataProvider } from '../providers/market-data/types.js';
+import { DiagnosticLogger } from '../shared/diagnosticLogger.js';
 import { AppError } from '../shared/errors.js';
 
 export interface CreateAppOptions {
@@ -62,8 +64,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
         ? null
         : (process.env.OTS_DATA_DIR ?? resolve(process.cwd(), 'data'));
 
+  const diagLogger = new DiagnosticLogger(resolvedDataDir);
   const providers = options.providers ?? createDefaultProviders(config, options.fetchImpl);
-  const marketDataService = new MarketDataService(providers, config.symbolsCacheTtlMs);
+  const marketDataService = new MarketDataService(
+    providers,
+    config.symbolsCacheTtlMs,
+    resolvedDataDir,
+    diagLogger,
+  );
   const strategyRegistry = new StrategyRegistry();
   const paperTradingService = new PaperTradingService(
     strategyRegistry,
@@ -105,6 +113,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   registerAiAssistantRoutes(app, strategyRegistry, aiResearchProvider);
   registerSecurityRoutes(app, securityService);
   registerRunnerRoutes(app, runnerService);
+  registerDiagnosticsRoutes(app, diagLogger);
 
   return app;
 }

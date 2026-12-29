@@ -46,6 +46,7 @@ export function subscribeLiveKlines(
 
   let disposed = false;
   let ws: WebSocket | null = null;
+  let initTimer: number | null = null;
   let pingTimer: number | null = null;
   let handshakeTimer: number | null = null;
   let reconnectTimer: number | null = null;
@@ -54,6 +55,10 @@ export function subscribeLiveKlines(
   let lastBackendSyncMs = 0;
 
   const cleanTimers = () => {
+    if (initTimer !== null) {
+      window.clearTimeout(initTimer);
+      initTimer = null;
+    }
     if (pingTimer !== null) {
       window.clearInterval(pingTimer);
       pingTimer = null;
@@ -222,19 +227,33 @@ export function subscribeLiveKlines(
     };
   };
 
-  connect();
+  // Short 80ms debounce avoids opening & aborting duplicate sockets under React StrictMode
+  initTimer = window.setTimeout(connect, 80);
 
   return () => {
     disposed = true;
     cleanTimers();
     if (ws) {
-      try {
-        ws.onclose = null;
-        ws.close();
-      } catch {
-        // Ignore close errors
-      }
+      const closingWs = ws;
       ws = null;
+      closingWs.onmessage = null;
+      closingWs.onerror = null;
+      closingWs.onclose = null;
+      if (closingWs.readyState === WebSocket.CONNECTING) {
+        closingWs.onopen = () => {
+          try {
+            closingWs.close();
+          } catch {
+            // Ignore close errors
+          }
+        };
+      } else if (closingWs.readyState === WebSocket.OPEN) {
+        try {
+          closingWs.close();
+        } catch {
+          // Ignore close errors
+        }
+      }
     }
   };
 }

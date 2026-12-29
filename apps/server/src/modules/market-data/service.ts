@@ -504,6 +504,26 @@ export class MarketDataService {
       });
 
     this.inFlightCandles.set(flightKey, flight);
+
+    // Stale-While-Revalidate (SWR): if buffer already has >= limit bars from recent minutes,
+    // serve instantly in ~2ms while delta refresh completes asynchronously in background!
+    if (
+      !hasCustomRange &&
+      buf !== undefined &&
+      buf.candles.length >= params.limit &&
+      now - buf.updatedAtMs <= Math.max(5 * 60_000, tfMs * 4)
+    ) {
+      void flight.catch(() => {});
+      return {
+        market: params.market,
+        symbol: normalizedSymbol,
+        timeframe: params.timeframe,
+        candles: buf.candles.slice(-params.limit),
+        fetchedAt: buf.fetchedAt,
+        source: buf.source,
+      };
+    }
+
     return flight;
   }
 

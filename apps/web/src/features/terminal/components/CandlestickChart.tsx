@@ -95,7 +95,7 @@ export function CandlestickChart({
   const onMeasureRef = useRef(onMeasureChange);
   const candlesByTimeRef = useRef<Map<number, Candle>>(new Map());
   const latestCloseRef = useRef<number | null>(null);
-  const prevCandlesSigRef = useRef<{ firstTime: number; secondLastTime: number; len: number } | null>(
+  const prevCandlesSigRef = useRef<{ firstTime: number; lastTime: number; len: number } | null>(
     null,
   );
 
@@ -389,39 +389,52 @@ export function CandlestickChart({
     }
 
     const firstTime = candles[0]!.time;
-    const secondLastTime = candles.length >= 2 ? candles[candles.length - 2]!.time : firstTime;
+    const lastTime = candles[candles.length - 1]!.time;
     const prevSig = prevCandlesSigRef.current;
 
     const canIncrementalUpdate =
       prevSig !== null &&
       prevSig.firstTime === firstTime &&
-      (candles.length === prevSig.len || candles.length === prevSig.len + 1) &&
+      lastTime >= prevSig.lastTime &&
+      candles.length >= prevSig.len &&
+      candles.length <= prevSig.len + 2 &&
       candles.length >= 2;
 
-    if (canIncrementalUpdate) {
-      // Only update the last 2 candles in-place: zero stutter, 60fps live feel!
-      const startIdx = Math.max(0, candles.length - 2);
-      for (let i = startIdx; i < candles.length; i++) {
-        const c = candles[i]!;
-        candlesByTimeRef.current.set(c.time, c);
-        candleSeries.update({
-          time: c.time as UTCTimestamp,
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-        });
-        volumeSeries.update({
-          time: c.time as UTCTimestamp,
-          value: c.volume,
-          color:
-            c.close >= c.open
-              ? hexToRgba(settings.upColor, 0.35)
-              : hexToRgba(settings.downColor, 0.35),
-        });
+    if (canIncrementalUpdate && prevSig) {
+      try {
+        // lightweight-charts requires update(bar) to satisfy bar.time >= currentLastTime!
+        let currentLastTime = prevSig.lastTime;
+        const startIdx = Math.max(0, candles.length - 3);
+        let updatedAny = false;
+        for (let i = startIdx; i < candles.length; i++) {
+          const c = candles[i]!;
+          if (c.time < currentLastTime) continue;
+          candlesByTimeRef.current.set(c.time, c);
+          candleSeries.update({
+            time: c.time as UTCTimestamp,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+          });
+          volumeSeries.update({
+            time: c.time as UTCTimestamp,
+            value: c.volume,
+            color:
+              c.close >= c.open
+                ? hexToRgba(settings.upColor, 0.35)
+                : hexToRgba(settings.downColor, 0.35),
+          });
+          currentLastTime = c.time;
+          updatedAny = true;
+        }
+        if (updatedAny) {
+          prevCandlesSigRef.current = { firstTime, lastTime: currentLastTime, len: candles.length };
+          return;
+        }
+      } catch {
+        // Fall through to full setData() if series history diverged
       }
-      prevCandlesSigRef.current = { firstTime, secondLastTime, len: candles.length };
-      return;
     }
 
     const lookup = new Map<number, Candle>();
@@ -446,7 +459,7 @@ export function CandlestickChart({
     }));
 
     candlesByTimeRef.current = lookup;
-    prevCandlesSigRef.current = { firstTime, secondLastTime, len: candles.length };
+    prevCandlesSigRef.current = { firstTime, lastTime, len: candles.length };
     candleSeries.setData(candleData);
     volumeSeries.setData(volumeData);
     recomputeBadges();

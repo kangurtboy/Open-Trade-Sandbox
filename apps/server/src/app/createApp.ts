@@ -1,7 +1,11 @@
+import dns from 'node:dns';
 import { resolve } from 'node:path';
 import cors from '@fastify/cors';
 import type { MarketId } from '@ots/shared';
 import Fastify, { type FastifyInstance } from 'fastify';
+
+// Prefer IPv4 on Windows/ISP networks where IPv6 routes to exchanges hang until timeout
+dns.setDefaultResultOrder('ipv4first');
 import { loadConfig, type ServerConfig } from '../config/env.js';
 import { createAiResearchProvider } from '../modules/ai-assistant/provider.js';
 import { registerAiAssistantRoutes } from '../modules/ai-assistant/routes.js';

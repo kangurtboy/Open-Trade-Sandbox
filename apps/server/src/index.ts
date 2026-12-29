@@ -1,5 +1,8 @@
+import dns from 'node:dns';
 import { createApp } from './app/createApp.js';
 import { loadConfig } from './config/env.js';
+
+dns.setDefaultResultOrder('ipv4first');
 
 async function main(): Promise<void> {
   const config = loadConfig();

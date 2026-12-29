@@ -19,7 +19,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     port: parsePositiveInt(env.PORT, 3001),
     host: env.HOST ?? '0.0.0.0',
     corsOrigin: env.CORS_ORIGIN ?? true,
-    upstreamTimeoutMs: parsePositiveInt(env.UPSTREAM_TIMEOUT_MS, 8000),
+    upstreamTimeoutMs: parsePositiveInt(env.UPSTREAM_TIMEOUT_MS, 15000),
     symbolsCacheTtlMs: parsePositiveInt(env.SYMBOLS_CACHE_TTL_MS, 5 * 60_000),
     binanceFuturesBaseUrl: env.BINANCE_FUTURES_BASE_URL ?? 'https://fapi.binance.com',
     bybitFuturesBaseUrl: env.BYBIT_FUTURES_BASE_URL ?? 'https://api.bybit.com',

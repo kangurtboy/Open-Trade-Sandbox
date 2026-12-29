@@ -1,7 +1,10 @@
+import dns from 'node:dns';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { runBacktest } from '../apps/server/dist/modules/backtesting/engine.js';
 import { StrategyRegistry } from '../apps/server/dist/modules/strategy-catalog/registry.js';
+
+dns.setDefaultResultOrder('ipv4first');
 
 const REPORT_DIR = resolve(process.cwd(), 'qa-reports');
 const REPORT_PATH = resolve(REPORT_DIR, 'pro-trading-report.json');

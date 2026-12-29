@@ -30,7 +30,12 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchMarketSpecs, runBacktestApi } from '../../services/api/backtestApi';
 import { subscribeLiveKlines } from '../../services/api/liveStream';
-import { fetchCandles, fetchMarkets, fetchSymbols } from '../../services/api/marketApi';
+import {
+  ensureBackendCandlesWarmed,
+  fetchCandles,
+  fetchMarkets,
+  fetchSymbols,
+} from '../../services/api/marketApi';
 import {
   closePaperPositionApi,
   fetchPaperState,
@@ -843,16 +848,48 @@ export function TerminalPage() {
   ]);
 
   // Poll DEMO paper trading state while a session is running or paused
+  // Also keep DEMO session's symbol warm via browser stream if user is viewing another chart!
+  const paperSessionMarket = paperState?.session?.market;
+  const paperSessionSymbol = paperState?.session?.symbol;
+  const paperSessionTf = paperState?.session?.timeframe;
+  const paperSessionStatus = paperState?.session?.status;
+
   useEffect(() => {
-    const status = paperState?.session?.status;
-    if (status !== 'running' && status !== 'paused') return;
+    if (paperSessionStatus !== 'running' && paperSessionStatus !== 'paused') return;
+    let tickCount = 0;
     const timer = window.setInterval(() => {
+      tickCount += 1;
+      if (
+        paperSessionStatus === 'running' &&
+        paperSessionMarket &&
+        paperSessionSymbol &&
+        paperSessionTf &&
+        tickCount % 2 === 0 &&
+        (paperSessionMarket !== prefs.market ||
+          paperSessionSymbol !== prefs.symbol ||
+          paperSessionTf !== prefs.timeframe)
+      ) {
+        void ensureBackendCandlesWarmed({
+          market: paperSessionMarket,
+          symbol: paperSessionSymbol,
+          timeframe: paperSessionTf,
+          limit: 10,
+        });
+      }
       void fetchPaperState()
         .then((res) => setPaperState(res))
         .catch(() => {});
     }, 5_000);
     return () => window.clearInterval(timer);
-  }, [paperState?.session?.status]);
+  }, [
+    paperSessionStatus,
+    paperSessionMarket,
+    paperSessionSymbol,
+    paperSessionTf,
+    prefs.market,
+    prefs.symbol,
+    prefs.timeframe,
+  ]);
 
   const handleStartPaper = useCallback(() => {
     if (!selectedStrategyId || strategyValidationErrors.length > 0) return;

@@ -1,4 +1,5 @@
 import dns from 'node:dns';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import cors from '@fastify/cors';
 import type { MarketId } from '@ots/shared';
@@ -57,12 +58,16 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     return reply.status(internal.statusCode).send(internal.toResponse());
   });
 
+  const defaultDataDir = existsSync(resolve(process.cwd(), '../../apps/server'))
+    ? resolve(process.cwd(), '../../data')
+    : resolve(process.cwd(), 'data');
+
   const resolvedDataDir =
     options.dataDir !== undefined
       ? options.dataDir
       : process.env.VITEST || process.env.NODE_ENV === 'test'
         ? null
-        : (process.env.OTS_DATA_DIR ?? resolve(process.cwd(), 'data'));
+        : (process.env.OTS_DATA_DIR ?? defaultDataDir);
 
   const diagLogger = new DiagnosticLogger(resolvedDataDir);
   const providers = options.providers ?? createDefaultProviders(config, options.fetchImpl);

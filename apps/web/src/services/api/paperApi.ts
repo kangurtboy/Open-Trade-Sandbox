@@ -7,7 +7,7 @@ import type {
   PaperStopSessionRequest,
   PaperTickResponse,
 } from '@ots/shared';
-import { ApiClientError } from './marketApi';
+import { ApiClientError, ensureBackendCandlesWarmed } from './marketApi';
 
 const API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
@@ -44,10 +44,17 @@ export function fetchPaperState(signal?: AbortSignal): Promise<PaperStateRespons
   return requestPaper<PaperStateResponse>('/api/v1/paper/state', { signal });
 }
 
-export function startPaperSessionApi(
+export async function startPaperSessionApi(
   payload: PaperStartSessionRequest,
   signal?: AbortSignal,
 ): Promise<PaperTickResponse> {
+  await ensureBackendCandlesWarmed({
+    market: payload.market,
+    symbol: payload.symbol,
+    timeframe: payload.timeframe,
+    limit: 500,
+    signal,
+  });
   return requestPaper<PaperTickResponse>('/api/v1/paper/session/start', {
     method: 'POST',
     body: payload,

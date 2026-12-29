@@ -1,14 +1,17 @@
-import type {
-  CandlesResponse,
-  ExchangeFeeSchedule,
-  FundingRatePoint,
-  MarketId,
-  MarketInfo,
-  MarketsResponse,
-  MarketSpecsResponse,
-  SymbolInfo,
-  SymbolsResponse,
-  Timeframe,
+import {
+  TIMEFRAME_MS,
+  normalizeCandles,
+  type Candle,
+  type CandlesResponse,
+  type ExchangeFeeSchedule,
+  type FundingRatePoint,
+  type MarketId,
+  type MarketInfo,
+  type MarketsResponse,
+  type MarketSpecsResponse,
+  type SymbolInfo,
+  type SymbolsResponse,
+  type Timeframe,
 } from '@ots/shared';
 import type { MarketDataProvider } from '../../providers/market-data/types.js';
 import type { DiagnosticLogger } from '../../shared/diagnosticLogger.js';
@@ -21,19 +24,28 @@ interface SymbolsCacheEntry {
   expiresAt: number;
 }
 
-interface CandlesCacheEntry {
-  response: CandlesResponse;
-  expiresAt: number;
+interface CandleSeriesBuffer {
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  candles: Candle[];
+  updatedAtMs: number;
+  fetchedAt: string;
+  source: string;
 }
 
-const CANDLES_SHORT_CACHE_TTL_MS = 2_500;
+const CANDLES_FRESH_TTL_MS = 4_000;
+const MAX_BUFFER_CANDLES = 1_000;
+const MAX_PERSISTED_SERIES = 40;
 
 export class MarketDataService {
   private readonly symbolsCache = new Map<MarketId, SymbolsCacheEntry>();
   private readonly inFlightSymbols = new Map<MarketId, Promise<SymbolsResponse>>();
-  private readonly candlesCache = new Map<string, CandlesCacheEntry>();
+  private readonly seriesBuffers = new Map<string, CandleSeriesBuffer>();
   private readonly inFlightCandles = new Map<string, Promise<CandlesResponse>>();
   private readonly diskSymbolsStore: JsonFileStore<Record<string, SymbolsCacheEntry>>;
+  private readonly diskCandlesStore: JsonFileStore<Record<string, CandleSeriesBuffer>>;
+  private persistCandlesTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly providers: Map<MarketId, MarketDataProvider>,
@@ -45,16 +57,32 @@ export class MarketDataService {
       dataDir,
       'symbols-cache.json',
     );
-    const persisted = this.diskSymbolsStore.load();
-    if (persisted) {
+    this.diskCandlesStore = new JsonFileStore<Record<string, CandleSeriesBuffer>>(
+      dataDir,
+      'candles-cache.json',
+    );
+
+    const persistedSymbols = this.diskSymbolsStore.load();
+    if (persistedSymbols) {
       const now = Date.now();
-      for (const [marketId, entry] of Object.entries(persisted)) {
+      for (const [marketId, entry] of Object.entries(persistedSymbols)) {
         if (entry && Array.isArray(entry.symbols) && entry.symbols.length > 0) {
           this.symbolsCache.set(marketId as MarketId, {
             symbols: entry.symbols,
             fetchedAt: entry.fetchedAt,
-            // Give disk-hydrated symbols at least 60s grace so startup is instant, then refresh cleanly
-            expiresAt: Math.max(entry.expiresAt, now + 60_000),
+            expiresAt: Math.max(entry.expiresAt, now + 120_000),
+          });
+        }
+      }
+    }
+
+    const persistedCandles = this.diskCandlesStore.load();
+    if (persistedCandles) {
+      for (const [key, buf] of Object.entries(persistedCandles)) {
+        if (buf && Array.isArray(buf.candles) && buf.candles.length > 0) {
+          this.seriesBuffers.set(key, {
+            ...buf,
+            candles: normalizeCandles(buf.candles).slice(-MAX_BUFFER_CANDLES),
           });
         }
       }
@@ -67,6 +95,153 @@ export class MarketDataService {
       record[k] = v;
     }
     this.diskSymbolsStore.save(record);
+  }
+
+  private schedulePersistCandlesToDisk(immediate = false): void {
+    const flush = () => {
+      this.persistCandlesTimer = null;
+      const sorted = Array.from(this.seriesBuffers.entries())
+        .sort((a, b) => b[1].updatedAtMs - a[1].updatedAtMs)
+        .slice(0, MAX_PERSISTED_SERIES);
+      const record: Record<string, CandleSeriesBuffer> = {};
+      for (const [k, v] of sorted) {
+        record[k] = v;
+      }
+      this.diskCandlesStore.save(record);
+    };
+
+    if (immediate) {
+      if (this.persistCandlesTimer !== null) {
+        clearTimeout(this.persistCandlesTimer);
+        this.persistCandlesTimer = null;
+      }
+      flush();
+      return;
+    }
+
+    if (this.persistCandlesTimer !== null) return;
+    this.persistCandlesTimer = setTimeout(flush, 2_500);
+    if (typeof this.persistCandlesTimer.unref === 'function') {
+      this.persistCandlesTimer.unref();
+    }
+  }
+
+  private mergeIntoSeriesBuffer(params: {
+    market: MarketId;
+    symbol: string;
+    timeframe: Timeframe;
+    incoming: Candle[];
+    source: string;
+    immediateDiskFlush?: boolean;
+  }): CandleSeriesBuffer {
+    const normalizedSymbol = params.symbol.trim().toUpperCase();
+    const seriesKey = `${params.market}:${normalizedSymbol}:${params.timeframe}`;
+    const existing = this.seriesBuffers.get(seriesKey);
+
+    const byTime = new Map<number, Candle>();
+    if (existing) {
+      for (const c of existing.candles) {
+        byTime.set(c.time, c);
+      }
+    }
+    for (const c of normalizeCandles(params.incoming)) {
+      byTime.set(c.time, c);
+    }
+
+    const merged = Array.from(byTime.values())
+      .sort((a, b) => a.time - b.time)
+      .slice(-MAX_BUFFER_CANDLES);
+
+    const now = Date.now();
+    const next: CandleSeriesBuffer = {
+      market: params.market,
+      symbol: normalizedSymbol,
+      timeframe: params.timeframe,
+      candles: merged,
+      updatedAtMs: now,
+      fetchedAt: new Date(now).toISOString(),
+      source: params.source,
+    };
+    this.seriesBuffers.set(seriesKey, next);
+    this.schedulePersistCandlesToDisk(Boolean(params.immediateDiskFlush));
+    return next;
+  }
+
+  /**
+   * Accepts browser-fetched or WebSocket-streamed candles so Backtest, Strategy Evaluate,
+   * and DEMO Paper Trading have instant 0ms warm data even when Node upstream is ISP-throttled.
+   */
+  public ingestCandles(params: {
+    market: MarketId;
+    symbol: string;
+    timeframe: Timeframe;
+    candles: Candle[];
+    source?: string;
+  }): { stored: number } {
+    this.getProvider(params.market);
+    if (!Array.isArray(params.candles) || params.candles.length === 0) {
+      return { stored: 0 };
+    }
+    const existingKey = `${params.market}:${params.symbol.trim().toUpperCase()}:${params.timeframe}`;
+    const hadExisting = this.seriesBuffers.has(existingKey);
+    const buf = this.mergeIntoSeriesBuffer({
+      market: params.market,
+      symbol: params.symbol,
+      timeframe: params.timeframe,
+      incoming: params.candles,
+      source: params.source ?? 'Browser Live Sync',
+      immediateDiskFlush: !hadExisting || params.candles.length >= 100,
+    });
+    return { stored: buf.candles.length };
+  }
+
+  /**
+   * Warms the server symbol catalog from browser direct exchange fetch while preserving
+   * exact exchangeInfo tickSize/stepSize metadata whenever already known.
+   */
+  public ingestSymbols(market: MarketId, incoming: SymbolInfo[]): { stored: number } {
+    this.getProvider(market);
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      return { stored: 0 };
+    }
+
+    const existing = this.symbolsCache.get(market);
+    const existingMap = new Map<string, SymbolInfo>();
+    if (existing) {
+      for (const s of existing.symbols) {
+        existingMap.set(s.symbol, s);
+      }
+    }
+
+    const mergedMap = new Map<string, SymbolInfo>(existingMap);
+    for (const item of incoming) {
+      const sym = item.symbol.trim().toUpperCase();
+      const prev = existingMap.get(sym);
+      if (prev) {
+        mergedMap.set(sym, {
+          ...prev,
+          ...(item.lastPrice !== undefined ? { lastPrice: item.lastPrice } : {}),
+          ...(item.priceChangePercent24h !== undefined
+            ? { priceChangePercent24h: item.priceChangePercent24h }
+            : {}),
+          ...(item.volume24h !== undefined ? { volume24h: item.volume24h } : {}),
+        });
+      } else {
+        mergedMap.set(sym, { ...item, market, symbol: sym });
+      }
+    }
+
+    const merged = Array.from(mergedMap.values()).sort(
+      (a, b) => (b.volume24h ?? 0) - (a.volume24h ?? 0) || a.symbol.localeCompare(b.symbol),
+    );
+
+    this.symbolsCache.set(market, {
+      symbols: merged,
+      fetchedAt: new Date().toISOString(),
+      expiresAt: Date.now() + this.symbolsCacheTtlMs,
+    });
+    this.persistSymbolsToDisk();
+    return { stored: merged.length };
   }
 
   listMarkets(): MarketsResponse {
@@ -103,7 +278,6 @@ export class MarketDataService {
       };
     }
 
-    // In-flight deduplication prevents parallel multi-MB downloads of exchangeInfo!
     const existingFlight = this.inFlightSymbols.get(market);
     if (!options?.forceRefresh && existingFlight) {
       return existingFlight;
@@ -144,7 +318,6 @@ export class MarketDataService {
             error: err instanceof Error ? err.message : String(err),
           },
         });
-        // Stale-if-error fallback: if we have older cached symbols on disk/memory, serve them rather than failing!
         if (cached && cached.symbols.length > 0) {
           return {
             market,
@@ -170,28 +343,70 @@ export class MarketDataService {
     limit: number;
     startTimeMs?: number;
     endTimeMs?: number;
+    cacheOnly?: boolean;
   }): Promise<CandlesResponse> {
     const provider = this.getProvider(params.market);
     const normalizedSymbol = params.symbol.trim().toUpperCase();
-    const cacheKey = `${params.market}:${normalizedSymbol}:${params.timeframe}:${params.limit}:${params.startTimeMs ?? ''}:${params.endTimeMs ?? ''}`;
+    const hasCustomRange = params.startTimeMs !== undefined || params.endTimeMs !== undefined;
+    const seriesKey = `${params.market}:${normalizedSymbol}:${params.timeframe}`;
     const now = Date.now();
 
-    const hit = this.candlesCache.get(cacheKey);
-    if (hit && hit.expiresAt > now) {
-      return hit.response;
+    if (!hasCustomRange) {
+      const buf = this.seriesBuffers.get(seriesKey);
+
+      if (params.cacheOnly) {
+        if (buf && buf.candles.length >= Math.min(params.limit, 20) && now - buf.updatedAtMs <= 30_000) {
+          return {
+            market: params.market,
+            symbol: normalizedSymbol,
+            timeframe: params.timeframe,
+            candles: buf.candles.slice(-params.limit),
+            fetchedAt: buf.fetchedAt,
+            source: `${buf.source} (Warm Cache)`,
+          };
+        }
+        throw new AppError('SYMBOL_NOT_FOUND', 'No fresh cached candles yet');
+      }
+
+      // Instant 0ms hit when buffer already covers requested limit and was refreshed within 4s
+      if (buf && buf.candles.length >= params.limit && now - buf.updatedAtMs <= CANDLES_FRESH_TTL_MS) {
+        return {
+          market: params.market,
+          symbol: normalizedSymbol,
+          timeframe: params.timeframe,
+          candles: buf.candles.slice(-params.limit),
+          fetchedAt: buf.fetchedAt,
+          source: buf.source,
+        };
+      }
     }
 
-    const existingFlight = this.inFlightCandles.get(cacheKey);
+    const flightKey = hasCustomRange
+      ? `${seriesKey}:${params.limit}:${params.startTimeMs ?? ''}:${params.endTimeMs ?? ''}`
+      : `${seriesKey}:${params.limit}`;
+
+    const existingFlight = this.inFlightCandles.get(flightKey);
     if (existingFlight) {
       return existingFlight;
     }
+
+    const buf = !hasCustomRange ? this.seriesBuffers.get(seriesKey) : undefined;
+    const tfMs = TIMEFRAME_MS[params.timeframe];
+    // Delta optimization: if we already have >= limit historical bars and gap is <= 8 bars,
+    // only request 10 latest bars (~700 bytes) instead of re-downloading 300-500 bars (50 KB)!
+    const canDeltaFetch =
+      !hasCustomRange &&
+      buf !== undefined &&
+      buf.candles.length >= params.limit &&
+      now - buf.updatedAtMs <= Math.max(60_000, tfMs * 8);
+    const upstreamLimit = canDeltaFetch ? Math.min(params.limit, 10) : params.limit;
 
     const startedAt = Date.now();
     const flight = provider
       .fetchCandles({
         symbol: normalizedSymbol,
         timeframe: params.timeframe,
-        limit: params.limit,
+        limit: upstreamLimit,
         startTimeMs: params.startTimeMs,
         endTimeMs: params.endTimeMs,
       })
@@ -207,30 +422,48 @@ export class MarketDataService {
               market: params.market,
               symbol: normalizedSymbol,
               timeframe: params.timeframe,
-              limit: params.limit,
+              limit: upstreamLimit,
+              requestedLimit: params.limit,
             },
           });
         }
-        const response: CandlesResponse = {
+
+        if (hasCustomRange) {
+          return {
+            market: params.market,
+            symbol: normalizedSymbol,
+            timeframe: params.timeframe,
+            candles,
+            fetchedAt: new Date().toISOString(),
+            source: provider.info.name,
+          };
+        }
+
+        const mergedBuf = this.mergeIntoSeriesBuffer({
           market: params.market,
           symbol: normalizedSymbol,
           timeframe: params.timeframe,
-          candles,
-          fetchedAt: new Date().toISOString(),
+          incoming: candles,
+          source: provider.info.name,
+          immediateDiskFlush: !canDeltaFetch,
+        });
+
+        return {
+          market: params.market,
+          symbol: normalizedSymbol,
+          timeframe: params.timeframe,
+          candles: mergedBuf.candles.slice(-params.limit),
+          fetchedAt: mergedBuf.fetchedAt,
           source: provider.info.name,
         };
-        this.candlesCache.set(cacheKey, {
-          response,
-          expiresAt: Date.now() + CANDLES_SHORT_CACHE_TTL_MS,
-        });
-        return response;
       })
       .catch((err: unknown) => {
+        const durationMs = Date.now() - startedAt;
         this.diagLogger?.log({
           level: 'error',
           source: 'upstream',
           event: 'CANDLES_FETCH_FAILED',
-          durationMs: Date.now() - startedAt,
+          durationMs,
           details: {
             market: params.market,
             symbol: normalizedSymbol,
@@ -238,13 +471,39 @@ export class MarketDataService {
             error: err instanceof Error ? err.message : String(err),
           },
         });
+
+        // Stale-if-error resilience: if buffer already holds candles for this series,
+        // keep Backtest, Strategy Preview & DEMO alive rather than failing with 504!
+        const fallbackBuf = !hasCustomRange ? this.seriesBuffers.get(seriesKey) : undefined;
+        if (fallbackBuf && fallbackBuf.candles.length > 0) {
+          this.diagLogger?.log({
+            level: 'warn',
+            source: 'server',
+            event: 'CANDLES_SERVED_FROM_WARM_BUFFER',
+            details: {
+              market: params.market,
+              symbol: normalizedSymbol,
+              timeframe: params.timeframe,
+              bufferedCount: fallbackBuf.candles.length,
+            },
+          });
+          return {
+            market: params.market,
+            symbol: normalizedSymbol,
+            timeframe: params.timeframe,
+            candles: fallbackBuf.candles.slice(-params.limit),
+            fetchedAt: fallbackBuf.fetchedAt,
+            source: `${fallbackBuf.source} (Buffer Fallback)`,
+          };
+        }
+
         throw err;
       })
       .finally(() => {
-        this.inFlightCandles.delete(cacheKey);
+        this.inFlightCandles.delete(flightKey);
       });
 
-    this.inFlightCandles.set(cacheKey, flight);
+    this.inFlightCandles.set(flightKey, flight);
     return flight;
   }
 
@@ -272,16 +531,18 @@ export class MarketDataService {
     const provider = this.getProvider(market);
     const normalizedSymbol = symbol.trim().toUpperCase();
 
-    // Use already-cached symbols immediately without blocking on a 3MB cold download;
-    // trigger background symbol warm-up if cache is empty.
     const cachedSymbols = this.symbolsCache.get(market)?.symbols ?? null;
     if (!cachedSymbols) {
       void this.getSymbols(market).catch(() => {});
     }
 
-    const fundingHistory = await provider
-      .fetchFundingHistory({ symbol: normalizedSymbol, limit: 5 })
-      .catch((): FundingRatePoint[] => []);
+    // Cap funding rate lookup to 2.5s so switching coins or starting DEMO never stalls on ISP-throttled upstream
+    const fundingHistory = await Promise.race([
+      provider
+        .fetchFundingHistory({ symbol: normalizedSymbol, limit: 5 })
+        .catch((): FundingRatePoint[] => []),
+      new Promise<FundingRatePoint[]>((resolve) => setTimeout(() => resolve([]), 2_500)),
+    ]);
 
     const symInfo = cachedSymbols?.find((s) => s.symbol === normalizedSymbol);
     const latestFundingRate =

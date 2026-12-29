@@ -9,7 +9,7 @@ import type {
   ParameterSweepRequest,
   ParameterSweepResponse,
 } from '@ots/shared';
-import { ApiClientError } from './marketApi';
+import { ApiClientError, ensureBackendCandlesWarmed } from './marketApi';
 
 const API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
@@ -41,6 +41,13 @@ export async function runBacktestApi(
   request: BacktestRequest,
   signal?: AbortSignal,
 ): Promise<BacktestResponse> {
+  await ensureBackendCandlesWarmed({
+    market: request.market,
+    symbol: request.symbol,
+    timeframe: request.timeframe,
+    limit: request.limit ?? 300,
+    signal,
+  });
   const response = await fetch(`${API_BASE}/api/v1/backtests/run`, {
     method: 'POST',
     headers: {
@@ -72,6 +79,13 @@ export async function compareStrategiesApi(
   request: BacktestCompareRequest,
   signal?: AbortSignal,
 ): Promise<BacktestCompareResponse> {
+  await ensureBackendCandlesWarmed({
+    market: request.market,
+    symbol: request.symbol,
+    timeframe: request.timeframe,
+    limit: request.limit ?? 300,
+    signal,
+  });
   const response = await fetch(`${API_BASE}/api/v1/backtests/compare`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -100,6 +114,13 @@ export async function runParameterSweepApi(
   request: ParameterSweepRequest,
   signal?: AbortSignal,
 ): Promise<ParameterSweepResponse> {
+  await ensureBackendCandlesWarmed({
+    market: request.market,
+    symbol: request.symbol,
+    timeframe: request.timeframe,
+    limit: request.limit ?? 300,
+    signal,
+  });
   const response = await fetch(`${API_BASE}/api/v1/backtests/sweep`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

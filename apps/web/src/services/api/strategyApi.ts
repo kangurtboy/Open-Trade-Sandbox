@@ -5,7 +5,7 @@ import type {
   StrategyEvaluateResponse,
   StrategyValidationResult,
 } from '@ots/shared';
-import { ApiClientError } from './marketApi';
+import { ApiClientError, ensureBackendCandlesWarmed } from './marketApi';
 
 const API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
@@ -69,5 +69,12 @@ export async function evaluateStrategy(
   request: StrategyEvaluateRequest,
   signal?: AbortSignal,
 ): Promise<StrategyEvaluateResponse> {
+  await ensureBackendCandlesWarmed({
+    market: request.market,
+    symbol: request.symbol,
+    timeframe: request.timeframe,
+    limit: request.limit ?? 300,
+    signal,
+  });
   return postJson<StrategyEvaluateResponse>('/api/v1/strategies/evaluate', request, signal);
 }

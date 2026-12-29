@@ -1,4 +1,5 @@
 import type { Candle, MarketId, Timeframe } from '@ots/shared';
+import { pushCandlesToBackendCache } from './marketApi';
 
 export interface LiveKlineHandlers {
   onCandle: (candle: Candle, isClosed: boolean) => void;
@@ -14,10 +15,21 @@ const BYBIT_WS_INTERVAL: Record<Timeframe, string> = {
   '1d': 'D',
 };
 
+const BYBIT_WS_URLS = [
+  'wss://stream.bytick.com/v5/public/linear',
+  'wss://stream.bybit.com/v5/public/linear',
+] as const;
+
+const BINANCE_WS_BASES = [
+  'wss://fstream.binance.com/ws',
+  'wss://fstream-auth.binance.com/ws',
+] as const;
+
 /**
  * Subscribes to live exchange public WebSocket kline streams directly from the browser
  * for sub-second real-time candlestick updates ("в прямом эфире").
- * Automatically reconnects on disconnect and falls back gracefully if blocked.
+ * Automatically rotates official mirror endpoints on handshake timeout and syncs live
+ * ticks into the local backend cache so DEMO Paper Trading receives real-time prices.
  */
 export function subscribeLiveKlines(
   market: MarketId,
@@ -28,7 +40,6 @@ export function subscribeLiveKlines(
   if (typeof window === 'undefined' || typeof window.WebSocket !== 'function') {
     return () => {};
   }
-  // Skip live external WebSockets inside unit test jsdom environment
   if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) {
     return () => {};
   }
@@ -36,18 +47,40 @@ export function subscribeLiveKlines(
   let disposed = false;
   let ws: WebSocket | null = null;
   let pingTimer: number | null = null;
+  let handshakeTimer: number | null = null;
   let reconnectTimer: number | null = null;
   let attempt = 0;
+  let mirrorIdx = 0;
+  let lastBackendSyncMs = 0;
 
   const cleanTimers = () => {
     if (pingTimer !== null) {
       window.clearInterval(pingTimer);
       pingTimer = null;
     }
+    if (handshakeTimer !== null) {
+      window.clearTimeout(handshakeTimer);
+      handshakeTimer = null;
+    }
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
+  };
+
+  const syncTickToBackend = (candle: Candle, isClosed: boolean) => {
+    const now = Date.now();
+    if (!isClosed && now - lastBackendSyncMs < 3_500) {
+      return;
+    }
+    lastBackendSyncMs = now;
+    void pushCandlesToBackendCache({
+      market,
+      symbol: symbol.trim().toUpperCase(),
+      timeframe,
+      candles: [candle],
+      source: 'Live WebSocket Stream',
+    });
   };
 
   const connect = () => {
@@ -56,8 +89,8 @@ export function subscribeLiveKlines(
     const upperSym = symbol.trim().toUpperCase();
     const url =
       market === 'binance-futures'
-        ? `wss://fstream.binance.com/ws/${upperSym.toLowerCase()}@kline_${timeframe}`
-        : 'wss://stream.bybit.com/v5/public/linear';
+        ? `${BINANCE_WS_BASES[mirrorIdx % BINANCE_WS_BASES.length]}/${upperSym.toLowerCase()}@kline_${timeframe}`
+        : BYBIT_WS_URLS[mirrorIdx % BYBIT_WS_URLS.length]!;
 
     try {
       ws = new window.WebSocket(url);
@@ -66,7 +99,23 @@ export function subscribeLiveKlines(
       return;
     }
 
+    // 6-second handshake watchdog: if ISP stalls WS handshake, rotate mirror immediately
+    handshakeTimer = window.setTimeout(() => {
+      if (ws && ws.readyState === WebSocket.CONNECTING) {
+        mirrorIdx += 1;
+        try {
+          ws.close();
+        } catch {
+          // Ignore close errors
+        }
+      }
+    }, 6_000);
+
     ws.onopen = () => {
+      if (handshakeTimer !== null) {
+        window.clearTimeout(handshakeTimer);
+        handshakeTimer = null;
+      }
       if (disposed || !ws) return;
       attempt = 0;
       handlers.onStatusChange?.(true);
@@ -114,7 +163,9 @@ export function subscribeLiveKlines(
             candle.open > 0 &&
             candle.close > 0
           ) {
-            handlers.onCandle(candle, Boolean(k.x));
+            const isClosed = Boolean(k.x);
+            handlers.onCandle(candle, isClosed);
+            syncTickToBackend(candle, isClosed);
           }
           return;
         }
@@ -147,7 +198,9 @@ export function subscribeLiveKlines(
           candle.open > 0 &&
           candle.close > 0
         ) {
-          handlers.onCandle(candle, Boolean(row.confirm));
+          const isClosed = Boolean(row.confirm);
+          handlers.onCandle(candle, isClosed);
+          syncTickToBackend(candle, isClosed);
         }
       } catch {
         // Ignore non-JSON or heartbeat messages
@@ -162,7 +215,8 @@ export function subscribeLiveKlines(
       cleanTimers();
       handlers.onStatusChange?.(false);
       if (disposed) return;
-      const delay = Math.min(15_000, 1_500 * Math.pow(1.6, attempt));
+      mirrorIdx += 1;
+      const delay = Math.min(12_000, 1_000 * Math.pow(1.5, attempt));
       attempt += 1;
       reconnectTimer = window.setTimeout(connect, delay);
     };

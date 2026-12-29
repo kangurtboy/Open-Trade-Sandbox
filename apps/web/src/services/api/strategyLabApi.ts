@@ -6,7 +6,7 @@ import type {
   StrategyLabTestRequest,
   StrategyLabTestResponse,
 } from '@ots/shared';
-import { ApiClientError } from './marketApi';
+import { ApiClientError, ensureBackendCandlesWarmed } from './marketApi';
 
 const API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
@@ -41,10 +41,17 @@ export function fetchStrategyLabList(signal?: AbortSignal): Promise<StrategyLabL
   return requestLab<StrategyLabListResponse>('/api/v1/strategy-lab/list', { signal });
 }
 
-export function testCustomStrategyApi(
+export async function testCustomStrategyApi(
   payload: StrategyLabTestRequest,
   signal?: AbortSignal,
 ): Promise<StrategyLabTestResponse> {
+  await ensureBackendCandlesWarmed({
+    market: payload.market,
+    symbol: payload.symbol,
+    timeframe: payload.timeframe,
+    limit: payload.limit ?? 300,
+    signal,
+  });
   return requestLab<StrategyLabTestResponse>('/api/v1/strategy-lab/test', {
     method: 'POST',
     body: payload,

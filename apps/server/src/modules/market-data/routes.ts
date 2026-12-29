@@ -3,6 +3,7 @@ import {
   TIMEFRAMES,
   type HealthResponse,
   type MarketId,
+  type SymbolInfo,
   type Timeframe,
 } from '@ots/shared';
 import type { FastifyInstance } from 'fastify';
@@ -34,6 +35,54 @@ const candlesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(1000).default(300),
   startTime: z.coerce.number().int().positive().optional(),
   endTime: z.coerce.number().int().positive().optional(),
+  cacheOnly: z
+    .enum(['true', 'false', '1', '0'])
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
+});
+
+const candleItemSchema = z.object({
+  time: z.number().int().positive(),
+  open: z.number().positive(),
+  high: z.number().positive(),
+  low: z.number().positive(),
+  close: z.number().positive(),
+  volume: z.number().nonnegative(),
+});
+
+const ingestCandlesSchema = z.object({
+  market: marketSchema,
+  symbol: z
+    .string()
+    .trim()
+    .min(3)
+    .max(30)
+    .regex(/^[A-Za-z0-9_-]+$/),
+  timeframe: timeframeSchema,
+  candles: z.array(candleItemSchema).min(1).max(1000),
+  source: z.string().trim().max(80).optional(),
+});
+
+const symbolItemSchema = z.object({
+  market: marketSchema,
+  symbol: z.string().trim().min(2).max(40),
+  baseAsset: z.string().trim().min(1).max(30),
+  quoteAsset: z.string().trim().min(1).max(20),
+  status: z.enum(['TRADING', 'INACTIVE']),
+  pricePrecision: z.number().int().min(0).max(12),
+  quantityPrecision: z.number().int().min(0).max(12),
+  tickSize: z.number().positive(),
+  stepSize: z.number().positive(),
+  minQty: z.number().positive(),
+  minNotional: z.number().positive().optional(),
+  lastPrice: z.number().nonnegative().optional(),
+  priceChangePercent24h: z.number().optional(),
+  volume24h: z.number().nonnegative().optional(),
+});
+
+const ingestSymbolsSchema = z.object({
+  market: marketSchema,
+  symbols: z.array(symbolItemSchema).min(1).max(2500),
 });
 
 function parseMarket(raw: string): MarketId {
@@ -101,6 +150,14 @@ export function registerMarketDataRoutes(
     return response;
   });
 
+  app.post('/api/v1/symbols/ingest', async (request) => {
+    const parsed = ingestSymbolsSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new AppError('BAD_REQUEST', 'Invalid symbols ingest payload', parsed.error.flatten());
+    }
+    return service.ingestSymbols(parsed.data.market, parsed.data.symbols as SymbolInfo[]);
+  });
+
   app.get('/api/v1/candles', async (request) => {
     const parsed = candlesQuerySchema.safeParse(request.query);
     if (!parsed.success) {
@@ -125,7 +182,16 @@ export function registerMarketDataRoutes(
       limit: parsed.data.limit,
       startTimeMs: parsed.data.startTime,
       endTimeMs: parsed.data.endTime,
+      cacheOnly: parsed.data.cacheOnly,
     });
+  });
+
+  app.post('/api/v1/candles/ingest', async (request) => {
+    const parsed = ingestCandlesSchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new AppError('BAD_REQUEST', 'Invalid candles ingest payload', parsed.error.flatten());
+    }
+    return service.ingestCandles(parsed.data);
   });
 
   app.get('/api/v1/market-specs', async (request) => {

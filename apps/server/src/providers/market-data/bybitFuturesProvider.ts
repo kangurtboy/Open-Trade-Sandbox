@@ -92,6 +92,7 @@ export class BybitFuturesProvider implements MarketDataProvider {
   };
 
   private readonly baseUrl: string;
+  private readonly fallbackBaseUrls: string[];
   private readonly timeoutMs: number;
   private readonly fetchImpl?: typeof fetch;
 
@@ -99,18 +100,57 @@ export class BybitFuturesProvider implements MarketDataProvider {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs;
     this.fetchImpl = options.fetchImpl;
+    // Official Bybit mirror failover (api.bytick.com avoids ISP DPI throttling on api.bybit.com)
+    this.fallbackBaseUrls = options.fetchImpl
+      ? [this.baseUrl]
+      : Array.from(new Set([this.baseUrl, 'https://api.bytick.com', 'https://api.bybit.com']));
+  }
+
+  private async fetchWithMirrorFailover<T>(
+    pathAndQuery: string,
+    maxRetries = 1,
+  ): Promise<T> {
+    let lastError: unknown;
+    for (const base of this.fallbackBaseUrls) {
+      try {
+        return await fetchJsonWithRetry<T>(`${base}${pathAndQuery}`, {
+          timeoutMs: this.timeoutMs,
+          maxRetries,
+          fetchImpl: this.fetchImpl,
+          providerName: 'Bybit Futures',
+        });
+      } catch (err) {
+        lastError = err;
+        // Do not retry other mirrors on non-network logical HTTP 4xx errors
+        if (
+          err instanceof AppError &&
+          err.code !== 'UPSTREAM_TIMEOUT' &&
+          err.code !== 'UPSTREAM_ERROR'
+        ) {
+          throw err;
+        }
+      }
+    }
+    throw lastError;
   }
 
   async fetchSymbols(): Promise<SymbolInfo[]> {
-    const infoData = await fetchJsonWithRetry<BybitResponse<{ list?: BybitInstrument[] }>>(
-      `${this.baseUrl}/v5/market/instruments-info?category=linear&limit=1000`,
-      {
-        timeoutMs: this.timeoutMs,
-        fetchImpl: this.fetchImpl,
-        providerName: 'Bybit Futures',
-      },
-    );
+    const [infoSettled, tickerSettled] = await Promise.allSettled([
+      this.fetchWithMirrorFailover<BybitResponse<{ list?: BybitInstrument[] }>>(
+        '/v5/market/instruments-info?category=linear&limit=1000',
+        1,
+      ),
+      this.fetchWithMirrorFailover<BybitResponse<{ list?: BybitTicker[] }>>(
+        '/v5/market/tickers?category=linear',
+        0,
+      ),
+    ]);
 
+    if (infoSettled.status === 'rejected') {
+      throw infoSettled.reason;
+    }
+
+    const infoData = infoSettled.value;
     if (infoData.retCode !== 0) {
       throw new AppError(
         'UPSTREAM_ERROR',
@@ -127,25 +167,16 @@ export class BybitFuturesProvider implements MarketDataProvider {
     }
 
     const tickerMap = new Map<string, BybitTicker>();
-    try {
-      const tickerData = await fetchJsonWithRetry<BybitResponse<{ list?: BybitTicker[] }>>(
-        `${this.baseUrl}/v5/market/tickers?category=linear`,
-        {
-          timeoutMs: this.timeoutMs,
-          maxRetries: 1,
-          fetchImpl: this.fetchImpl,
-          providerName: 'Bybit Futures',
-        },
-      );
-      if (tickerData.retCode === 0 && Array.isArray(tickerData.result?.list)) {
-        for (const t of tickerData.result.list) {
-          if (t && typeof t.symbol === 'string') {
-            tickerMap.set(t.symbol, t);
-          }
+    if (
+      tickerSettled.status === 'fulfilled' &&
+      tickerSettled.value.retCode === 0 &&
+      Array.isArray(tickerSettled.value.result?.list)
+    ) {
+      for (const t of tickerSettled.value.result.list) {
+        if (t && typeof t.symbol === 'string') {
+          tickerMap.set(t.symbol, t);
         }
       }
-    } catch {
-      // Ignore best-effort ticker errors
     }
 
     const symbols: SymbolInfo[] = [];
@@ -222,14 +253,9 @@ export class BybitFuturesProvider implements MarketDataProvider {
       query.set('end', String(params.endTimeMs));
     }
 
-    const payload = await fetchJsonWithRetry<BybitResponse<{ list?: BybitKlineRow[] }>>(
-      `${this.baseUrl}/v5/market/kline?${query.toString()}`,
-      {
-        timeoutMs: this.timeoutMs,
-        fetchImpl: this.fetchImpl,
-        providerName: 'Bybit Futures',
-      },
-    );
+    const payload = await this.fetchWithMirrorFailover<
+      BybitResponse<{ list?: BybitKlineRow[] }>
+    >(`/v5/market/kline?${query.toString()}`, 1);
 
     if (payload.retCode !== 0) {
       const msg = payload.retMsg ?? `code ${payload.retCode}`;
@@ -272,16 +298,11 @@ export class BybitFuturesProvider implements MarketDataProvider {
     if (params.startTimeMs !== undefined) query.set('startTime', String(params.startTimeMs));
     if (params.endTimeMs !== undefined) query.set('endTime', String(params.endTimeMs));
 
-    const payload = await fetchJsonWithRetry<
+    const payload = await this.fetchWithMirrorFailover<
       BybitResponse<{
         list?: Array<{ fundingRate?: string; fundingRateTimestamp?: string }>;
       }>
-    >(`${this.baseUrl}/v5/market/funding/history?${query.toString()}`, {
-      timeoutMs: this.timeoutMs,
-      maxRetries: 1,
-      fetchImpl: this.fetchImpl,
-      providerName: 'Bybit Futures',
-    });
+    >(`/v5/market/funding/history?${query.toString()}`, 0);
 
     if (payload.retCode !== 0 || !Array.isArray(payload.result?.list)) return [];
 

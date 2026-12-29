@@ -149,4 +149,79 @@ describe('Market Data API routes', () => {
 
     await app.close();
   });
+
+  it('ingests browser candles & symbols into rolling buffer and serves buffer fallback on upstream timeout', async () => {
+    const app = await createApp({ providers: makeProviders(), logger: false });
+
+    const ingestRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/candles/ingest',
+      payload: {
+        market: 'binance-futures',
+        symbol: 'TIMEOUTUSDT',
+        timeframe: '1h',
+        candles: [
+          { time: 1700000000, open: 10, high: 12, low: 9, close: 11, volume: 500 },
+          { time: 1700003600, open: 11, high: 13, low: 10.5, close: 12.5, volume: 620 },
+        ],
+        source: 'Binance Direct Stream',
+      },
+    });
+    expect(ingestRes.statusCode).toBe(200);
+    expect(ingestRes.json()).toEqual({ stored: 2 });
+
+    // Immediate warm buffer read returns ingested candles in 0ms without failing on TIMEOUTUSDT
+    const warmRead = await app.inject({
+      method: 'GET',
+      url: '/api/v1/candles?market=binance-futures&symbol=TIMEOUTUSDT&timeframe=1h&limit=2',
+    });
+    expect(warmRead.statusCode).toBe(200);
+    expect(warmRead.json().candles).toHaveLength(2);
+    expect(warmRead.json().candles[1].close).toBe(12.5);
+
+    // Even when requesting more candles than buffered (forcing upstream call which times out on TIMEOUTUSDT),
+    // stale-if-error buffer resilience serves the buffered candles instead of crashing with 504!
+    const resilientRead = await app.inject({
+      method: 'GET',
+      url: '/api/v1/candles?market=binance-futures&symbol=TIMEOUTUSDT&timeframe=1h&limit=300',
+    });
+    expect(resilientRead.statusCode).toBe(200);
+    expect(resilientRead.json().candles).toHaveLength(2);
+
+    const symIngest = await app.inject({
+      method: 'POST',
+      url: '/api/v1/symbols/ingest',
+      payload: {
+        market: 'binance-futures',
+        symbols: [
+          {
+            market: 'binance-futures',
+            symbol: 'MAGMAUSDT',
+            baseAsset: 'MAGMA',
+            quoteAsset: 'USDT',
+            status: 'TRADING',
+            pricePrecision: 5,
+            quantityPrecision: 1,
+            tickSize: 0.00001,
+            stepSize: 0.1,
+            minQty: 0.1,
+            lastPrice: 0.04512,
+            volume24h: 2500000,
+          },
+        ],
+      },
+    });
+    expect(symIngest.statusCode).toBe(200);
+    expect(symIngest.json().stored).toBeGreaterThanOrEqual(1);
+
+    const symSearch = await app.inject({
+      method: 'GET',
+      url: '/api/v1/symbols?market=binance-futures&search=MAGMA',
+    });
+    expect(symSearch.statusCode).toBe(200);
+    expect(symSearch.json().symbols).toHaveLength(1);
+    expect(symSearch.json().symbols[0].tickSize).toBe(0.00001);
+
+    await app.close();
+  });
 });

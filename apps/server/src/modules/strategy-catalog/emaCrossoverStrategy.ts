@@ -15,6 +15,7 @@ interface EmaCrossoverParams {
   fastPeriod: number;
   slowPeriod: number;
   direction: StrategyDirection;
+  useTrendFilter: boolean;
 }
 
 const VALID_DIRECTIONS: readonly StrategyDirection[] = ['both', 'long-only', 'short-only'];
@@ -97,6 +98,14 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
           { value: 'short-only', label: 'Только Short' },
         ],
       },
+      {
+        key: 'useTrendFilter',
+        label: 'Фильтр тренда EMA(200)',
+        description:
+          'Входить в Long только выше EMA(200), в Short — только ниже EMA(200). Снижает ложные входы против глобального тренда.',
+        type: 'boolean',
+        defaultValue: false,
+      },
     ],
     presets: [
       {
@@ -126,6 +135,7 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
     const fastRaw = raw.fastPeriod ?? 9;
     const slowRaw = raw.slowPeriod ?? 21;
     const dirRaw = raw.direction ?? 'both';
+    const useTrendFilter = Boolean(raw.useTrendFilter ?? false);
 
     const fastPeriod = typeof fastRaw === 'number' ? fastRaw : Number(fastRaw);
     const slowPeriod = typeof slowRaw === 'number' ? slowRaw : Number(slowRaw);
@@ -170,6 +180,7 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
         fastPeriod,
         slowPeriod,
         direction: direction as StrategyDirection,
+        useTrendFilter,
       },
     };
   }
@@ -187,6 +198,7 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
       fastPeriod: Number(validation.normalizedParams.fastPeriod),
       slowPeriod: Number(validation.normalizedParams.slowPeriod),
       direction: validation.normalizedParams.direction as StrategyDirection,
+      useTrendFilter: Boolean(validation.normalizedParams.useTrendFilter),
     };
 
     const candles = normalizeCandles(rawCandles);
@@ -196,23 +208,27 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
 
     const fastSeries = computeCausalEma(candles, params.fastPeriod);
     const slowSeries = computeCausalEma(candles, params.slowPeriod);
+    const trendSeries = params.useTrendFilter ? computeCausalEma(candles, 200) : null;
 
     const fastPoints: StrategyOverlayPoint[] = [];
     const slowPoints: StrategyOverlayPoint[] = [];
+    const trendPoints: StrategyOverlayPoint[] = [];
     const intents: StrategyIntent[] = [];
-
-    let position: 'FLAT' | 'LONG' | 'SHORT' = 'FLAT';
 
     for (let i = 0; i < candles.length; i++) {
       const candle = candles[i]!;
       const fastVal = fastSeries[i] ?? null;
       const slowVal = slowSeries[i] ?? null;
+      const trendVal = trendSeries ? (trendSeries[i] ?? null) : null;
 
       if (fastVal !== null) {
         fastPoints.push({ time: candle.time, value: fastVal });
       }
       if (slowVal !== null) {
         slowPoints.push({ time: candle.time, value: slowVal });
+      }
+      if (trendVal !== null) {
+        trendPoints.push({ time: candle.time, value: trendVal });
       }
 
       if (i === 0 || fastVal === null || slowVal === null) continue;
@@ -222,28 +238,28 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
 
       const bullishCross = prevFast <= prevSlow && fastVal > slowVal;
       const bearishCross = prevFast >= prevSlow && fastVal < slowVal;
+      const allowLongTrend = !params.useTrendFilter || (trendVal !== null && candle.close > trendVal);
+      const allowShortTrend = !params.useTrendFilter || (trendVal !== null && candle.close < trendVal);
 
       if (bullishCross) {
-        if (params.direction === 'both' || params.direction === 'long-only') {
-          if (position !== 'LONG') {
-            position = 'LONG';
-            intents.push({
-              id: `${this.meta.id}:${candle.time}:ENTER_LONG`,
-              strategyId: this.meta.id,
-              strategyVersion: this.meta.version,
-              candleTime: candle.time,
-              price: candle.close,
-              action: 'ENTER_LONG',
-              side: 'LONG',
-              reason: `EMA(${params.fastPeriod}) пересекла EMA(${params.slowPeriod}) снизу вверх`,
-              metadata: {
-                fastEma: Number(fastVal.toFixed(6)),
-                slowEma: Number(slowVal.toFixed(6)),
-              },
-            });
-          }
-        } else if (params.direction === 'short-only' && position === 'SHORT') {
-          position = 'FLAT';
+        if ((params.direction === 'both' || params.direction === 'long-only') && allowLongTrend) {
+          intents.push({
+            id: `${this.meta.id}:${candle.time}:ENTER_LONG`,
+            strategyId: this.meta.id,
+            strategyVersion: this.meta.version,
+            candleTime: candle.time,
+            price: candle.close,
+            action: 'ENTER_LONG',
+            side: 'LONG',
+            reason: `EMA(${params.fastPeriod}) пересекла EMA(${params.slowPeriod}) снизу вверх${
+              params.useTrendFilter ? ' (выше EMA200)' : ''
+            }`,
+            metadata: {
+              fastEma: Number(fastVal.toFixed(6)),
+              slowEma: Number(slowVal.toFixed(6)),
+            },
+          });
+        } else if (params.direction === 'short-only') {
           intents.push({
             id: `${this.meta.id}:${candle.time}:EXIT_SHORT`,
             strategyId: this.meta.id,
@@ -260,26 +276,24 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
           });
         }
       } else if (bearishCross) {
-        if (params.direction === 'both' || params.direction === 'short-only') {
-          if (position !== 'SHORT') {
-            position = 'SHORT';
-            intents.push({
-              id: `${this.meta.id}:${candle.time}:ENTER_SHORT`,
-              strategyId: this.meta.id,
-              strategyVersion: this.meta.version,
-              candleTime: candle.time,
-              price: candle.close,
-              action: 'ENTER_SHORT',
-              side: 'SHORT',
-              reason: `EMA(${params.fastPeriod}) пересекла EMA(${params.slowPeriod}) сверху вниз`,
-              metadata: {
-                fastEma: Number(fastVal.toFixed(6)),
-                slowEma: Number(slowVal.toFixed(6)),
-              },
-            });
-          }
-        } else if (params.direction === 'long-only' && position === 'LONG') {
-          position = 'FLAT';
+        if ((params.direction === 'both' || params.direction === 'short-only') && allowShortTrend) {
+          intents.push({
+            id: `${this.meta.id}:${candle.time}:ENTER_SHORT`,
+            strategyId: this.meta.id,
+            strategyVersion: this.meta.version,
+            candleTime: candle.time,
+            price: candle.close,
+            action: 'ENTER_SHORT',
+            side: 'SHORT',
+            reason: `EMA(${params.fastPeriod}) пересекла EMA(${params.slowPeriod}) сверху вниз${
+              params.useTrendFilter ? ' (ниже EMA200)' : ''
+            }`,
+            metadata: {
+              fastEma: Number(fastVal.toFixed(6)),
+              slowEma: Number(slowVal.toFixed(6)),
+            },
+          });
+        } else if (params.direction === 'long-only') {
           intents.push({
             id: `${this.meta.id}:${candle.time}:EXIT_LONG`,
             strategyId: this.meta.id,
@@ -298,24 +312,33 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
       }
     }
 
-    return {
-      intents,
-      overlays: [
-        {
-          id: 'ema-fast',
-          label: `EMA(${params.fastPeriod})`,
-          color: '#38bdf8',
-          lineWidth: 2,
-          points: fastPoints,
-        },
-        {
-          id: 'ema-slow',
-          label: `EMA(${params.slowPeriod})`,
-          color: '#f59e0b',
-          lineWidth: 2,
-          points: slowPoints,
-        },
-      ],
-    };
+    const overlays = [
+      {
+        id: 'ema-fast',
+        label: `EMA(${params.fastPeriod})`,
+        color: '#38bdf8',
+        lineWidth: 2 as const,
+        points: fastPoints,
+      },
+      {
+        id: 'ema-slow',
+        label: `EMA(${params.slowPeriod})`,
+        color: '#f59e0b',
+        lineWidth: 2 as const,
+        points: slowPoints,
+      },
+    ];
+
+    if (params.useTrendFilter && trendPoints.length > 0) {
+      overlays.push({
+        id: 'ema-trend-200',
+        label: 'EMA(200) Trend',
+        color: '#a78bfa',
+        lineWidth: 2 as const,
+        points: trendPoints,
+      });
+    }
+
+    return { intents, overlays };
   }
 }

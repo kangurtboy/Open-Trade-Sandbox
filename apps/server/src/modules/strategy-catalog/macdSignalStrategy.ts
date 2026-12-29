@@ -197,7 +197,6 @@ export class MacdSignalStrategy implements StrategyImplementation {
     const signalLine = computeCausalEmaValues(macdLine, signalPeriod);
 
     const intents: StrategyIntent[] = [];
-    let position: 'FLAT' | 'LONG' | 'SHORT' = 'FLAT';
 
     for (let i = 1; i < candles.length; i++) {
       const prevMacd = macdLine[i - 1] ?? null;
@@ -214,25 +213,21 @@ export class MacdSignalStrategy implements StrategyImplementation {
 
       if (bullish) {
         if (direction === 'both' || direction === 'long-only') {
-          if (position !== 'LONG') {
-            position = 'LONG';
-            intents.push({
-              id: `${this.meta.id}:${candle.time}:ENTER_LONG`,
-              strategyId: this.meta.id,
-              strategyVersion: this.meta.version,
-              candleTime: candle.time,
-              price: candle.close,
-              action: 'ENTER_LONG',
-              side: 'LONG',
-              reason: `MACD пересекла сигнальную снизу вверх (${currMacd.toFixed(2)} > ${currSig.toFixed(2)})`,
-              metadata: {
-                macd: Number(currMacd.toFixed(4)),
-                signal: Number(currSig.toFixed(4)),
-              },
-            });
-          }
-        } else if (direction === 'short-only' && position === 'SHORT') {
-          position = 'FLAT';
+          intents.push({
+            id: `${this.meta.id}:${candle.time}:ENTER_LONG`,
+            strategyId: this.meta.id,
+            strategyVersion: this.meta.version,
+            candleTime: candle.time,
+            price: candle.close,
+            action: 'ENTER_LONG',
+            side: 'LONG',
+            reason: `MACD пересекла сигнальную снизу вверх (${currMacd.toFixed(2)} > ${currSig.toFixed(2)})`,
+            metadata: {
+              macd: Number(currMacd.toFixed(4)),
+              signal: Number(currSig.toFixed(4)),
+            },
+          });
+        } else if (direction === 'short-only') {
           intents.push({
             id: `${this.meta.id}:${candle.time}:EXIT_SHORT`,
             strategyId: this.meta.id,
@@ -246,25 +241,21 @@ export class MacdSignalStrategy implements StrategyImplementation {
         }
       } else if (bearish) {
         if (direction === 'both' || direction === 'short-only') {
-          if (position !== 'SHORT') {
-            position = 'SHORT';
-            intents.push({
-              id: `${this.meta.id}:${candle.time}:ENTER_SHORT`,
-              strategyId: this.meta.id,
-              strategyVersion: this.meta.version,
-              candleTime: candle.time,
-              price: candle.close,
-              action: 'ENTER_SHORT',
-              side: 'SHORT',
-              reason: `MACD пересекла сигнальную сверху вниз (${currMacd.toFixed(2)} < ${currSig.toFixed(2)})`,
-              metadata: {
-                macd: Number(currMacd.toFixed(4)),
-                signal: Number(currSig.toFixed(4)),
-              },
-            });
-          }
-        } else if (direction === 'long-only' && position === 'LONG') {
-          position = 'FLAT';
+          intents.push({
+            id: `${this.meta.id}:${candle.time}:ENTER_SHORT`,
+            strategyId: this.meta.id,
+            strategyVersion: this.meta.version,
+            candleTime: candle.time,
+            price: candle.close,
+            action: 'ENTER_SHORT',
+            side: 'SHORT',
+            reason: `MACD пересекла сигнальную сверху вниз (${currMacd.toFixed(2)} < ${currSig.toFixed(2)})`,
+            metadata: {
+              macd: Number(currMacd.toFixed(4)),
+              signal: Number(currSig.toFixed(4)),
+            },
+          });
+        } else if (direction === 'long-only') {
           intents.push({
             id: `${this.meta.id}:${candle.time}:EXIT_LONG`,
             strategyId: this.meta.id,

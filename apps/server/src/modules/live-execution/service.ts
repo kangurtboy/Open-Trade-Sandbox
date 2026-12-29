@@ -10,6 +10,7 @@ import { AppError } from '../../shared/errors.js';
 import { JsonFileStore } from '../../shared/stateStore.js';
 import type { SecurityAndAccountsService } from '../exchange-accounts/service.js';
 import type { MarketDataService } from '../market-data/service.js';
+import { applySlippageToPrice, evaluateEntryRisk } from '../paper-trading/risk.js';
 import type { StrategyRegistry } from '../strategy-catalog/registry.js';
 
 interface ActiveJobRuntime {
@@ -235,14 +236,18 @@ export class AutonomousRunnerService {
 
     try {
       const strategy = this.registry.get(rt.meta.strategyId);
-      const candlesRes = await this.marketDataService.getCandles({
-        market: rt.meta.market,
-        symbol: rt.meta.symbol,
-        timeframe: rt.meta.timeframe,
-        limit: 120,
-      });
+      const [candlesRes, specs] = await Promise.all([
+        this.marketDataService.getCandles({
+          market: rt.meta.market,
+          symbol: rt.meta.symbol,
+          timeframe: rt.meta.timeframe,
+          limit: 500,
+        }),
+        this.marketDataService.getMarketSpecs(rt.meta.market, rt.meta.symbol),
+      ]);
       const closed = candlesRes.candles.slice(0, -1);
-      if (closed.length > 0) {
+      const liveMarkPrice = candlesRes.candles[candlesRes.candles.length - 1]?.close ?? 0;
+      if (closed.length > 0 && liveMarkPrice > 0) {
         const latestClosed = closed[closed.length - 1]!;
         const out = strategy.evaluate(closed, rt.req.params);
         if (rt.lastCandleTime !== null) {
@@ -250,14 +255,34 @@ export class AutonomousRunnerService {
           for (const intent of fresh) {
             const side =
               intent.action === 'ENTER_LONG' || intent.action === 'EXIT_SHORT' ? 'BUY' : 'SELL';
+            const fillPreview = applySlippageToPrice(
+              liveMarkPrice,
+              side,
+              rt.req.execution.slippageBps,
+              specs.tickSize,
+            );
+            const risk = evaluateEntryRisk({
+              execution: rt.req.execution,
+              availableCash: rt.req.execution.initialCapital,
+              currentDrawdownPct: 0,
+              fillPrice: fillPreview,
+              symbolRules: {
+                tickSize: specs.tickSize,
+                stepSize: specs.stepSize,
+                minQty: specs.minQty,
+                minNotional: specs.minNotional,
+              },
+            });
+            if (!risk.allowed) continue;
+
             const rec = this.recordIdempotentDispatch({
               jobId: id,
               mode: rt.meta.mode,
               symbol: rt.meta.symbol,
               side,
-              quantity: 0,
+              quantity: risk.quantity,
               candleTime: intent.candleTime,
-              note: `Сигнал ${intent.action}: ${intent.reason}`,
+              note: `Сигнал ${intent.action} (${risk.quantity} @ ~${fillPreview}): ${intent.reason}`,
             });
             if (rec.status === 'SIMULATED' || rec.status === 'SUBMITTED') {
               rt.meta.ordersSubmitted += 1;

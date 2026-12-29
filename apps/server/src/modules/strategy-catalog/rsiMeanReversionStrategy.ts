@@ -199,7 +199,6 @@ export class RsiMeanReversionStrategy implements StrategyImplementation {
 
     const rsiValues = computeCausalRsi(candles, period);
     const intents: StrategyIntent[] = [];
-    let position: 'FLAT' | 'LONG' | 'SHORT' = 'FLAT';
 
     for (let i = 1; i < candles.length; i++) {
       const prev = rsiValues[i - 1] ?? null;
@@ -212,22 +211,18 @@ export class RsiMeanReversionStrategy implements StrategyImplementation {
 
       if (exitOversold) {
         if (direction === 'both' || direction === 'long-only') {
-          if (position !== 'LONG') {
-            position = 'LONG';
-            intents.push({
-              id: `${this.meta.id}:${candle.time}:ENTER_LONG`,
-              strategyId: this.meta.id,
-              strategyVersion: this.meta.version,
-              candleTime: candle.time,
-              price: candle.close,
-              action: 'ENTER_LONG',
-              side: 'LONG',
-              reason: `RSI(${period}) вышел из перепроданности (${curr.toFixed(1)} > ${oversold})`,
-              metadata: { rsi: Number(curr.toFixed(2)) },
-            });
-          }
-        } else if (direction === 'short-only' && position === 'SHORT') {
-          position = 'FLAT';
+          intents.push({
+            id: `${this.meta.id}:${candle.time}:ENTER_LONG`,
+            strategyId: this.meta.id,
+            strategyVersion: this.meta.version,
+            candleTime: candle.time,
+            price: candle.close,
+            action: 'ENTER_LONG',
+            side: 'LONG',
+            reason: `RSI(${period}) вышел из перепроданности (${curr.toFixed(1)} > ${oversold})`,
+            metadata: { rsi: Number(curr.toFixed(2)) },
+          });
+        } else if (direction === 'short-only') {
           intents.push({
             id: `${this.meta.id}:${candle.time}:EXIT_SHORT`,
             strategyId: this.meta.id,
@@ -242,22 +237,18 @@ export class RsiMeanReversionStrategy implements StrategyImplementation {
         }
       } else if (exitOverbought) {
         if (direction === 'both' || direction === 'short-only') {
-          if (position !== 'SHORT') {
-            position = 'SHORT';
-            intents.push({
-              id: `${this.meta.id}:${candle.time}:ENTER_SHORT`,
-              strategyId: this.meta.id,
-              strategyVersion: this.meta.version,
-              candleTime: candle.time,
-              price: candle.close,
-              action: 'ENTER_SHORT',
-              side: 'SHORT',
-              reason: `RSI(${period}) вышел из перекупленности (${curr.toFixed(1)} < ${overbought})`,
-              metadata: { rsi: Number(curr.toFixed(2)) },
-            });
-          }
-        } else if (direction === 'long-only' && position === 'LONG') {
-          position = 'FLAT';
+          intents.push({
+            id: `${this.meta.id}:${candle.time}:ENTER_SHORT`,
+            strategyId: this.meta.id,
+            strategyVersion: this.meta.version,
+            candleTime: candle.time,
+            price: candle.close,
+            action: 'ENTER_SHORT',
+            side: 'SHORT',
+            reason: `RSI(${period}) вышел из перекупленности (${curr.toFixed(1)} < ${overbought})`,
+            metadata: { rsi: Number(curr.toFixed(2)) },
+          });
+        } else if (direction === 'long-only') {
           intents.push({
             id: `${this.meta.id}:${candle.time}:EXIT_LONG`,
             strategyId: this.meta.id,

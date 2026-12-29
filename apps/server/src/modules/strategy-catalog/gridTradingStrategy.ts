@@ -55,6 +55,17 @@ export class GridTradingStrategy implements StrategyImplementation {
         step: 0.5,
       },
       {
+        key: 'anchorPrice',
+        label: 'Якорь сетки (0 = авто)',
+        description:
+          'Фиксированная центральная цена сетки. 0 — использовать цену старта (в DEMO фиксируется автоматически при запуске).',
+        type: 'number',
+        defaultValue: 0,
+        min: 0,
+        max: 10_000_000,
+        step: 0.1,
+      },
+      {
         key: 'direction',
         label: 'Направление',
         description: 'Разрешённые направления сделок сетки.',
@@ -93,6 +104,7 @@ export class GridTradingStrategy implements StrategyImplementation {
     const errors: StrategyValidationError[] = [];
     const gridLevels = Number(raw.gridLevels ?? 6);
     const rangePercent = Number(raw.rangePercent ?? 4);
+    const anchorPrice = Number(raw.anchorPrice ?? 0);
     const direction = String(raw.direction ?? 'both');
 
     if (!Number.isInteger(gridLevels) || gridLevels < 3 || gridLevels > 20) {
@@ -105,6 +117,12 @@ export class GridTradingStrategy implements StrategyImplementation {
       errors.push({
         field: 'rangePercent',
         message: 'Диапазон ±% должен быть от 0.5 до 30.',
+      });
+    }
+    if (!Number.isFinite(anchorPrice) || anchorPrice < 0) {
+      errors.push({
+        field: 'anchorPrice',
+        message: 'Якорь сетки должен быть >= 0 (0 — авто).',
       });
     }
     if (!VALID_DIRECTIONS.includes(direction as StrategyDirection)) {
@@ -121,6 +139,7 @@ export class GridTradingStrategy implements StrategyImplementation {
       normalizedParams: {
         gridLevels,
         rangePercent,
+        anchorPrice,
         direction: direction as StrategyDirection,
       },
     };
@@ -137,13 +156,14 @@ export class GridTradingStrategy implements StrategyImplementation {
 
     const gridLevels = Number(validation.normalizedParams.gridLevels);
     const rangePercent = Number(validation.normalizedParams.rangePercent);
+    const anchorParam = Number(validation.normalizedParams.anchorPrice ?? 0);
     const direction = validation.normalizedParams.direction as StrategyDirection;
 
     const candles = normalizeCandles(rawCandles);
     if (candles.length < 2) return { intents: [], overlays: [], priceLines: [] };
 
-    // Strictly causal anchor: first candle close (depends only on candle[0], zero look-ahead).
-    const anchor = candles[0]!.close;
+    // Strictly causal anchor: explicit pinned anchorPrice (for live/DEMO) or first candle close (backtest).
+    const anchor = anchorParam > 0 ? anchorParam : candles[0]!.close;
     const lower = anchor * (1 - rangePercent / 100);
     const upper = anchor * (1 + rangePercent / 100);
     const step = (upper - lower) / (gridLevels - 1);

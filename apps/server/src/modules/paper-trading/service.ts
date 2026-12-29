@@ -8,9 +8,13 @@ import {
   type Timeframe,
 } from '@ots/shared';
 import { AppError } from '../../shared/errors.js';
+import { JsonFileStore } from '../../shared/stateStore.js';
 import type { MarketDataService } from '../market-data/service.js';
 import type { StrategyRegistry } from '../strategy-catalog/registry.js';
-import { PaperTradingEngine } from './engine.js';
+import { PaperTradingEngine, type PersistedPaperEngineState } from './engine.js';
+
+const PAPER_WARMUP_CANDLES = 500;
+const MAX_CONSECUTIVE_TICK_ERRORS = 5;
 
 function getPollIntervalMs(timeframe: Timeframe): number {
   const tfMs = TIMEFRAME_MS[timeframe];
@@ -21,16 +25,34 @@ function getPollIntervalMs(timeframe: Timeframe): number {
 
 export class PaperTradingService {
   private readonly engine: PaperTradingEngine;
+  private readonly store: JsonFileStore<PersistedPaperEngineState>;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private isTicking = false;
+  private consecutiveErrors = 0;
   private isKillSwitchEngaged: () => boolean = () => false;
 
   constructor(
     private readonly registry: StrategyRegistry,
     private readonly marketDataService: MarketDataService,
     initialCapital = 100,
+    dataDir?: string | null,
   ) {
     this.engine = new PaperTradingEngine(initialCapital);
+    this.store = new JsonFileStore<PersistedPaperEngineState>(dataDir, 'paper-state.json');
+
+    // Hydrate persisted DEMO account & auto-resume running session after server restart
+    const saved = this.store.load();
+    if (saved) {
+      this.engine.importState(saved);
+      const restoredSession = this.engine.getSession();
+      if (restoredSession && restoredSession.status === 'running') {
+        this.startPolling(restoredSession.timeframe);
+      }
+    }
+  }
+
+  private persist(): void {
+    this.store.save(this.engine.exportState());
   }
 
   public setKillSwitchCheck(fn: () => boolean): void {
@@ -53,12 +75,15 @@ export class PaperTradingService {
         this.clearTimer();
         return;
       }
+      if (this.isKillSwitchEngaged()) {
+        this.clearTimer();
+        return;
+      }
       void this.tickNow().catch(() => {
-        // Non-fatal background tick error is recorded on session state
+        // Transient errors are counted inside tickNow(); keep polling until threshold
       });
     }, intervalMs);
 
-    // Do not keep Node.js event loop alive solely for this timer
     if (typeof this.pollTimer.unref === 'function') {
       this.pollTimer.unref();
     }
@@ -79,6 +104,7 @@ export class PaperTradingService {
         'Kill Switch активен: запуск новых сессий заблокирован до ручного снятия Kill Switch',
       );
     }
+
     const strategy = this.registry.get(req.strategyId);
     const validation = strategy.validateParams(req.params);
     if (!validation.valid || !validation.normalizedParams) {
@@ -88,10 +114,26 @@ export class PaperTradingService {
     }
 
     const specs = await this.marketDataService.getMarketSpecs(req.market, req.symbol);
+    const sessionParams = { ...validation.normalizedParams };
 
+    // Pin Grid Strategy anchorPrice at session start so sliding candle window never shifts grid levels!
+    if (req.strategyId === 'grid-trading' && Number(sessionParams.anchorPrice ?? 0) <= 0) {
+      const latestRes = await this.marketDataService.getCandles({
+        market: specs.market,
+        symbol: specs.symbol,
+        timeframe: req.timeframe,
+        limit: 2,
+      });
+      const latestCandle = latestRes.candles[latestRes.candles.length - 1];
+      if (latestCandle && latestCandle.close > 0) {
+        sessionParams.anchorPrice = latestCandle.close;
+      }
+    }
+
+    this.consecutiveErrors = 0;
     this.engine.startSession({
       strategy,
-      params: validation.normalizedParams,
+      params: sessionParams,
       market: specs.market,
       symbol: specs.symbol,
       timeframe: req.timeframe,
@@ -100,8 +142,9 @@ export class PaperTradingService {
       exchangeSnapshot: specs,
       resetAccount: req.resetAccount,
     });
+    this.persist();
 
-    // Perform an immediate initial tick so live mark price & overlays are populated right away
+    // Perform an immediate initial tick so live mark price, watermark & overlays are populated
     const tickResult = await this.tickNow();
     this.startPolling(req.timeframe);
     return tickResult;
@@ -109,7 +152,9 @@ export class PaperTradingService {
 
   public pauseSession(): PaperStateResponse {
     this.clearTimer();
-    return this.engine.pauseSession();
+    const res = this.engine.pauseSession();
+    this.persist();
+    return res;
   }
 
   public resumeSession(): PaperStateResponse {
@@ -119,7 +164,9 @@ export class PaperTradingService {
         'Kill Switch активен: возобновление сессии заблокировано до ручного снятия Kill Switch',
       );
     }
+    this.consecutiveErrors = 0;
     const state = this.engine.resumeSession();
+    this.persist();
     if (state.session?.status === 'running') {
       this.startPolling(state.session.timeframe);
     }
@@ -148,7 +195,9 @@ export class PaperTradingService {
       }
     }
 
-    return this.engine.stopSession(effectiveBehavior, markPrice);
+    const res = this.engine.stopSession(effectiveBehavior, markPrice);
+    this.persist();
+    return res;
   }
 
   public async closePosition(symbol: string): Promise<PaperStateResponse> {
@@ -172,12 +221,17 @@ export class PaperTradingService {
       // Fallback to last known mark price
     }
 
-    return this.engine.closePositionManual(symbol, markPrice);
+    const res = this.engine.closePositionManual(symbol, markPrice);
+    this.persist();
+    return res;
   }
 
   public resetAccount(initialCapital = 100): PaperStateResponse {
     this.clearTimer();
-    return this.engine.resetAccount(initialCapital);
+    this.consecutiveErrors = 0;
+    const res = this.engine.resetAccount(initialCapital);
+    this.persist();
+    return res;
   }
 
   public async tickNow(): Promise<PaperTickResponse> {
@@ -209,7 +263,7 @@ export class PaperTradingService {
         market: session.market,
         symbol: session.symbol,
         timeframe: session.timeframe,
-        limit: 200,
+        limit: PAPER_WARMUP_CANDLES,
       });
 
       let fundingHistory: FundingRatePoint[] = [];
@@ -225,14 +279,30 @@ export class PaperTradingService {
         }
       }
 
-      return this.engine.processTick({
+      const tickRes = this.engine.processTick({
         strategy,
         candles: candlesRes.candles,
         fundingHistory,
       });
+
+      this.consecutiveErrors = 0;
+      this.persist();
+      return tickRes;
     } catch (error) {
+      this.consecutiveErrors += 1;
       const msg = error instanceof Error ? error.message : 'Ошибка обновления рыночных данных DEMO';
-      this.engine.recordSessionError(msg);
+      if (this.consecutiveErrors >= MAX_CONSECUTIVE_TICK_ERRORS) {
+        this.clearTimer();
+        this.engine.recordSessionError(
+          `Остановлено после ${this.consecutiveErrors} сбоев API подряд: ${msg}`,
+        );
+      } else {
+        // Keep session alive & polling through transient network/exchange timeouts!
+        this.engine.recordTransientError(
+          `Временный сбой API (${this.consecutiveErrors}/${MAX_CONSECUTIVE_TICK_ERRORS}): ${msg}`,
+        );
+      }
+      this.persist();
       throw error;
     } finally {
       this.isTicking = false;

@@ -61,7 +61,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   const providers = options.providers ?? createDefaultProviders(config, options.fetchImpl);
   const marketDataService = new MarketDataService(providers, config.symbolsCacheTtlMs);
   const strategyRegistry = new StrategyRegistry();
-  const paperTradingService = new PaperTradingService(strategyRegistry, marketDataService);
+  const paperTradingService = new PaperTradingService(
+    strategyRegistry,
+    marketDataService,
+    100,
+    resolvedDataDir,
+  );
   const securityService = new SecurityAndAccountsService(
     process.env.OTS_VAULT_MASTER_KEY,
     options.fetchImpl,

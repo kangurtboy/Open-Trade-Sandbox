@@ -57,6 +57,26 @@ function round4(value: number): number {
   return Number(value.toFixed(4));
 }
 
+export interface PersistedPaperEngineState {
+  initialCapital: number;
+  cashBalance: number;
+  peakEquity: number;
+  totalFees: number;
+  totalFunding: number;
+  realizedPnl: number;
+  session: PaperSession | null;
+  positions: PaperPosition[];
+  orders: PaperOrder[];
+  trades: PaperTrade[];
+  ledger: PaperLedgerEntry[];
+  riskRejections: RiskRejection[];
+  ledgerSeq: number;
+  orderSeq: number;
+  tradeSeq: number;
+  sessionSeq: number;
+  lastUpdatedAt: string;
+}
+
 export class PaperTradingEngine {
   private initialCapital: number;
   private cashBalance: number;
@@ -232,6 +252,48 @@ export class PaperTradingEngine {
     return this.session;
   }
 
+  public exportState(): PersistedPaperEngineState {
+    return {
+      initialCapital: this.initialCapital,
+      cashBalance: this.cashBalance,
+      peakEquity: this.peakEquity,
+      totalFees: this.totalFees,
+      totalFunding: this.totalFunding,
+      realizedPnl: this.realizedPnl,
+      session: this.session ? { ...this.session } : null,
+      positions: Array.from(this.positions.values()).map((p) => ({ ...p })),
+      orders: this.orders.slice(-500),
+      trades: this.trades.slice(-500),
+      ledger: this.ledger.slice(-1000),
+      riskRejections: this.riskRejections.slice(-200),
+      ledgerSeq: this.ledgerSeq,
+      orderSeq: this.orderSeq,
+      tradeSeq: this.tradeSeq,
+      sessionSeq: this.sessionSeq,
+      lastUpdatedAt: this.lastUpdatedAt,
+    };
+  }
+
+  public importState(saved: PersistedPaperEngineState): void {
+    this.initialCapital = saved.initialCapital;
+    this.cashBalance = saved.cashBalance;
+    this.peakEquity = saved.peakEquity;
+    this.totalFees = saved.totalFees;
+    this.totalFunding = saved.totalFunding;
+    this.realizedPnl = saved.realizedPnl;
+    this.session = saved.session ? { ...saved.session } : null;
+    this.positions = new Map((saved.positions ?? []).map((p) => [p.symbol, { ...p }]));
+    this.orders = [...(saved.orders ?? [])];
+    this.trades = [...(saved.trades ?? [])];
+    this.ledger = [...(saved.ledger ?? [])];
+    this.riskRejections = [...(saved.riskRejections ?? [])];
+    this.ledgerSeq = saved.ledgerSeq ?? this.ledger.length;
+    this.orderSeq = saved.orderSeq ?? this.orders.length;
+    this.tradeSeq = saved.tradeSeq ?? this.trades.length;
+    this.sessionSeq = saved.sessionSeq ?? (this.session ? 1 : 0);
+    this.lastUpdatedAt = saved.lastUpdatedAt ?? new Date().toISOString();
+  }
+
   public resetAccount(initialCapital = DEFAULT_INITIAL_CAPITAL, now = new Date()): PaperStateResponse {
     const iso = now.toISOString();
     const delta = initialCapital - this.cashBalance;
@@ -380,6 +442,17 @@ export class PaperTradingEngine {
       'Ручное закрытие DEMO-позиции пользователем',
     );
     this.lastUpdatedAt = iso;
+    return this.getState();
+  }
+
+  public recordTransientError(message: string, now = new Date()): PaperStateResponse {
+    if (this.session) {
+      this.session = {
+        ...this.session,
+        lastError: message,
+      };
+    }
+    this.lastUpdatedAt = now.toISOString();
     return this.getState();
   }
 
@@ -786,88 +859,92 @@ export class PaperTradingEngine {
 
     if (this.session.status === 'running' && closedCandles.length > 0) {
       const latestClosedCandle = closedCandles[closedCandles.length - 1]!;
+      const nowUnixSec = Math.floor(now.getTime() / 1000);
 
-      // First tick initializes the watermark to the previous closed candle so we don't replay old history,
-      // while still allowing the most recent closed candle signal (if any) to be picked up cleanly on next close.
+      // Clear any previous transient error upon successful tick
+      if (this.session.lastError) {
+        this.session.lastError = undefined;
+      }
+
+      // First tick strictly sets the watermark to the latest ALREADY-closed candle so we never
+      // retroactively enter an aged signal from minutes/hours ago.
       if (this.session.lastProcessedCandleTime === null) {
-        this.session.lastProcessedCandleTime =
-          closedCandles.length >= 2
-            ? closedCandles[closedCandles.length - 2]!.time
-            : latestClosedCandle.time;
-      }
+        this.session.lastProcessedCandleTime = latestClosedCandle.time;
+      } else {
+        const newIntents = strategyOutput.intents.filter(
+          (intent) => intent.candleTime > (this.session?.lastProcessedCandleTime ?? 0),
+        );
 
-      const newIntents = strategyOutput.intents.filter(
-        (intent) => intent.candleTime > (this.session?.lastProcessedCandleTime ?? 0),
-      );
+        for (const intent of newIntents) {
+          const existingPos = this.positions.get(this.session.symbol);
+          // Execute live signals strictly at the current live market price (markPrice), never stale open
+          const execPrice = markPrice;
 
-      for (const intent of newIntents) {
-        const existingPos = this.positions.get(this.session.symbol);
-        const execPrice = latestCandle.open > 0 ? latestCandle.open : markPrice;
-
-        if (intent.action === 'ENTER_LONG') {
-          if (existingPos?.side === 'SHORT') {
+          if (intent.action === 'ENTER_LONG') {
+            if (existingPos?.side === 'SHORT') {
+              this.closePositionInternal(
+                existingPos,
+                execPrice,
+                nowUnixSec,
+                iso,
+                `Реверс в Long: ${intent.reason}`,
+              );
+            }
+            if (!this.positions.has(this.session.symbol)) {
+              this.openPosition(
+                this.session,
+                'LONG',
+                execPrice,
+                nowUnixSec,
+                iso,
+                intent.reason,
+              );
+            }
+            eventsProcessed += 1;
+          } else if (intent.action === 'ENTER_SHORT') {
+            if (existingPos?.side === 'LONG') {
+              this.closePositionInternal(
+                existingPos,
+                execPrice,
+                nowUnixSec,
+                iso,
+                `Реверс в Short: ${intent.reason}`,
+              );
+            }
+            if (!this.positions.has(this.session.symbol)) {
+              this.openPosition(
+                this.session,
+                'SHORT',
+                execPrice,
+                nowUnixSec,
+                iso,
+                intent.reason,
+              );
+            }
+            eventsProcessed += 1;
+          } else if (intent.action === 'EXIT_LONG' && existingPos?.side === 'LONG') {
             this.closePositionInternal(
               existingPos,
               execPrice,
-              latestCandle.time,
-              iso,
-              `Реверс в Long: ${intent.reason}`,
-            );
-          }
-          if (!this.positions.has(this.session.symbol)) {
-            this.openPosition(
-              this.session,
-              'LONG',
-              execPrice,
-              latestCandle.time,
+              nowUnixSec,
               iso,
               intent.reason,
             );
-          }
-          eventsProcessed += 1;
-        } else if (intent.action === 'ENTER_SHORT') {
-          if (existingPos?.side === 'LONG') {
+            eventsProcessed += 1;
+          } else if (intent.action === 'EXIT_SHORT' && existingPos?.side === 'SHORT') {
             this.closePositionInternal(
               existingPos,
               execPrice,
-              latestCandle.time,
-              iso,
-              `Реверс в Short: ${intent.reason}`,
-            );
-          }
-          if (!this.positions.has(this.session.symbol)) {
-            this.openPosition(
-              this.session,
-              'SHORT',
-              execPrice,
-              latestCandle.time,
+              nowUnixSec,
               iso,
               intent.reason,
             );
+            eventsProcessed += 1;
           }
-          eventsProcessed += 1;
-        } else if (intent.action === 'EXIT_LONG' && existingPos?.side === 'LONG') {
-          this.closePositionInternal(
-            existingPos,
-            execPrice,
-            latestCandle.time,
-            iso,
-            intent.reason,
-          );
-          eventsProcessed += 1;
-        } else if (intent.action === 'EXIT_SHORT' && existingPos?.side === 'SHORT') {
-          this.closePositionInternal(
-            existingPos,
-            execPrice,
-            latestCandle.time,
-            iso,
-            intent.reason,
-          );
-          eventsProcessed += 1;
         }
-      }
 
-      this.session.lastProcessedCandleTime = latestClosedCandle.time;
+        this.session.lastProcessedCandleTime = latestClosedCandle.time;
+      }
 
       // Apply any new exchange funding events
       eventsProcessed += this.applyLiveFunding(

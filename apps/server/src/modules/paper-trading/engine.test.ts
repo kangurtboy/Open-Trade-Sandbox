@@ -6,6 +6,7 @@ import type {
   StrategyIntent,
 } from '@ots/shared';
 import { describe, expect, it } from 'vitest';
+import { GridTradingStrategy } from '../strategy-catalog/gridTradingStrategy.js';
 import type { StrategyImplementation } from '../strategy-catalog/types.js';
 import { PaperTradingEngine } from './engine.js';
 
@@ -79,16 +80,18 @@ function makeStubStrategy(intentsToEmit: StrategyIntent[]): StrategyImplementati
 }
 
 describe('PaperTradingEngine (DEMO)', () => {
-  it('reconciles append-only ledger sum with cashBalance across open, funding, close, and reset', () => {
-    const engine = new PaperTradingEngine(100, new Date('2026-12-28T00:00:00.000Z'));
-    const candles1 = makeCandles([2000, 2010, 2020, 2050]);
-    // Closed candles are indices 0, 1, 2 (times +0, +60, +120). Forming candle is index 3 (+180, open=2050).
+  it('does not retroactively enter on first tick, fills at live markPrice on next closed candle, reconciles ledger & persists state', () => {
+    const t0 = new Date('2026-12-28T00:00:00.000Z');
+    const engine = new PaperTradingEngine(100, t0);
+    const candlesInit = makeCandles([2000, 2010, 2020, 2030]);
+    const candlesNext = makeCandles([2000, 2010, 2020, 2030, 2060]);
+    // Signal occurs on newly closed candle[3] (time = +180), while forming candle[4] has live markPrice = 2060
     const enterIntent: StrategyIntent = {
       id: 'i1',
       strategyId: 'stub-strategy',
       strategyVersion: '1.0.0',
-      candleTime: candles1[2]!.time,
-      price: 2020,
+      candleTime: candlesNext[3]!.time,
+      price: 2030,
       action: 'ENTER_LONG',
       side: 'LONG',
       reason: 'Bullish cross',
@@ -104,17 +107,26 @@ describe('PaperTradingEngine (DEMO)', () => {
       execution: DEFAULT_EXECUTION,
       stopBehavior: 'CLOSE_POSITIONS',
       exchangeSnapshot: MOCK_SNAPSHOT,
+      now: t0,
     });
 
+    // Tick 0 sets watermark cleanly without retroactive entry
+    const tick0 = engine.processTick({ strategy, candles: candlesInit, fundingHistory: [], now: t0 });
+    expect(tick0.positions).toHaveLength(0);
+
+    // Tick 1 sees newly closed candle[3] and fills at live markPrice=2060 (+slippage)
+    const t1 = new Date('2026-12-28T00:01:05.000Z');
     const tick1 = engine.processTick({
       strategy,
-      candles: candles1,
+      candles: candlesNext,
       fundingHistory: [],
+      now: t1,
     });
 
     expect(tick1.mode).toBe('DEMO');
     expect(tick1.positions).toHaveLength(1);
     expect(tick1.positions[0]!.side).toBe('LONG');
+    expect(tick1.positions[0]!.entryPrice).toBeGreaterThanOrEqual(2060);
     expect(tick1.orders).toHaveLength(1);
     expect(tick1.orders[0]!.status).toBe('FILLED');
     expect(tick1.orders[0]!.statusHistory.map((s) => s.status)).toEqual([
@@ -123,19 +135,27 @@ describe('PaperTradingEngine (DEMO)', () => {
       'FILLED',
     ]);
 
-    // Apply a funding event on tick 2 with higher mark price
-    const candles2 = makeCandles([2000, 2010, 2020, 2050, 2100]);
-    const funding: FundingRatePoint[] = [{ time: candles2[3]!.time + 10, rate: 0.0005 }];
-    const tick2 = engine.processTick({
+    // Test full persistence round-trip (simulating server restart)
+    const exported = engine.exportState();
+    const restored = new PaperTradingEngine(100);
+    restored.importState(exported);
+    expect(restored.getState().positions).toHaveLength(1);
+    expect(restored.getState().account.cashBalance).toBe(tick1.account.cashBalance);
+
+    // Apply a funding event on restored engine with higher mark price
+    const candles2 = makeCandles([2000, 2010, 2020, 2030, 2060, 2120]);
+    const funding: FundingRatePoint[] = [{ time: Math.floor(t1.getTime() / 1000) + 60, rate: 0.0005 }];
+    const tick2 = restored.processTick({
       strategy,
       candles: candles2,
       fundingHistory: funding,
+      now: new Date('2026-12-28T00:02:05.000Z'),
     });
     expect(tick2.account.totalFunding).toBeGreaterThan(0);
     expect(tick2.positions[0]!.unrealizedPnl).toBeGreaterThan(0);
 
     // Stop session with CLOSE_POSITIONS
-    const stopped = engine.stopSession('CLOSE_POSITIONS', 2100);
+    const stopped = restored.stopSession('CLOSE_POSITIONS', 2120);
     expect(stopped.session?.status).toBe('stopped');
     expect(stopped.positions).toHaveLength(0);
     expect(stopped.trades).toHaveLength(1);
@@ -148,7 +168,7 @@ describe('PaperTradingEngine (DEMO)', () => {
 
     // Reset account preserves append-only ledger by appending RESET entry
     const prevLedgerLen = stopped.ledger.length;
-    const reset = engine.resetAccount(250);
+    const reset = restored.resetAccount(250);
     expect(reset.account.cashBalance).toBe(250);
     expect(reset.ledger.length).toBe(prevLedgerLen + 1);
     expect(reset.ledger[0]!.type).toBe('RESET');
@@ -158,13 +178,14 @@ describe('PaperTradingEngine (DEMO)', () => {
 
   it('enforces Risk Manager limits and records REJECTED order', () => {
     const engine = new PaperTradingEngine(100);
-    const candles = makeCandles([2000, 2010, 2020, 2030]);
+    const candlesInit = makeCandles([2000, 2010, 2020]);
+    const candlesNext = makeCandles([2000, 2010, 2020, 2030]);
     const strategy = makeStubStrategy([
       {
         id: 'i-risk',
         strategyId: 'stub-strategy',
         strategyVersion: '1.0.0',
-        candleTime: candles[2]!.time,
+        candleTime: candlesNext[2]!.time,
         price: 2020,
         action: 'ENTER_LONG',
         side: 'LONG',
@@ -187,22 +208,24 @@ describe('PaperTradingEngine (DEMO)', () => {
       exchangeSnapshot: MOCK_SNAPSHOT,
     });
 
-    const tick = engine.processTick({ strategy, candles, fundingHistory: [] });
+    engine.processTick({ strategy, candles: candlesInit, fundingHistory: [] });
+    const tick = engine.processTick({ strategy, candles: candlesNext, fundingHistory: [] });
     expect(tick.positions).toHaveLength(0);
     expect(tick.riskRejections).toHaveLength(1);
     expect(tick.orders).toHaveLength(1);
     expect(tick.orders[0]!.status).toBe('REJECTED');
   });
 
-  it('supports KEEP_POSITIONS on stop and simulates PARTIALLY_FILLED for large notional orders', () => {
+  it('supports KEEP_POSITIONS, simulates PARTIALLY_FILLED, and keeps Grid anchor fixed on sliding window', () => {
     const engine = new PaperTradingEngine(10_000);
-    const candles = makeCandles([2000, 2010, 2020, 2030]);
+    const candlesInit = makeCandles([2000, 2010, 2020]);
+    const candlesNext = makeCandles([2000, 2010, 2020, 2030]);
     const strategy = makeStubStrategy([
       {
         id: 'i-large',
         strategyId: 'stub-strategy',
         strategyVersion: '1.0.0',
-        candleTime: candles[2]!.time,
+        candleTime: candlesNext[2]!.time,
         price: 2020,
         action: 'ENTER_SHORT',
         side: 'SHORT',
@@ -220,20 +243,21 @@ describe('PaperTradingEngine (DEMO)', () => {
         ...DEFAULT_EXECUTION,
         initialCapital: 10_000,
         positionSizePct: 80,
-        leverage: 5, // notional = 40,000 >= 25,000 -> partial fill step in statusHistory
+        leverage: 5,
       },
       stopBehavior: 'KEEP_POSITIONS',
       exchangeSnapshot: MOCK_SNAPSHOT,
     });
 
-    const tick = engine.processTick({ strategy, candles, fundingHistory: [] });
+    engine.processTick({ strategy, candles: candlesInit, fundingHistory: [] });
+    const tick = engine.processTick({ strategy, candles: candlesNext, fundingHistory: [] });
     expect(tick.positions).toHaveLength(1);
     expect(tick.orders[0]!.statusHistory.some((s) => s.status === 'PARTIALLY_FILLED')).toBe(true);
 
-    // Pause does not close position
-    const paused = engine.pauseSession();
-    expect(paused.session?.status).toBe('paused');
-    expect(paused.positions).toHaveLength(1);
+    // Transient error keeps session running
+    const transient = engine.recordTransientError('Temporary timeout');
+    expect(transient.session?.status).toBe('running');
+    expect(transient.session?.lastError).toBe('Temporary timeout');
 
     // Stop with KEEP_POSITIONS leaves position open until manually closed
     const stopped = engine.stopSession('KEEP_POSITIONS');
@@ -243,5 +267,21 @@ describe('PaperTradingEngine (DEMO)', () => {
     const afterManualClose = engine.closePositionManual('ETHUSDT', 2000);
     expect(afterManualClose.positions).toHaveLength(0);
     expect(afterManualClose.trades).toHaveLength(1);
+
+    // Grid strategy with fixed anchorPrice must produce identical priceLines even as candles[0] shifts!
+    const grid = new GridTradingStrategy();
+    const outA = grid.evaluate(makeCandles([100, 101, 102, 103]), {
+      gridLevels: 5,
+      rangePercent: 4,
+      anchorPrice: 100,
+      direction: 'both',
+    });
+    const outB = grid.evaluate(makeCandles([115, 116, 117, 118]), {
+      gridLevels: 5,
+      rangePercent: 4,
+      anchorPrice: 100,
+      direction: 'both',
+    });
+    expect(outA.priceLines).toEqual(outB.priceLines);
   });
 });

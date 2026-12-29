@@ -102,6 +102,7 @@ export function CandlestickChart({
   const [hovered, setHovered] = useState<LegendValues | null>(null);
   const [cursorInfo, setCursorInfo] = useState<CursorPriceInfo | null>(null);
   const [badges, setBadges] = useState<PositionedBadge[]>([]);
+  const [seriesEpoch, setSeriesEpoch] = useState(0);
   const intentsRef = useRef<StrategyIntent[]>(strategyIntents);
   intentsRef.current = strategyIntents;
 
@@ -194,6 +195,9 @@ export function CandlestickChart({
         borderColor: 'rgba(148, 163, 184, 0.18)',
         timeVisible: true,
         secondsVisible: false,
+        rightOffset: 5,
+        barSpacing: 8,
+        minBarSpacing: 1.5,
       },
     });
 
@@ -308,6 +312,15 @@ export function CandlestickChart({
     chartRef.current = chart;
     candleSeriesRef.current = candleSeries;
     volumeSeriesRef.current = volumeSeries;
+    // New empty series: force the next data sync to do a full setData() of the whole history
+    prevCandlesSigRef.current = null;
+    candlesByTimeRef.current = new Map();
+    setSeriesEpoch((n) => n + 1);
+    if (import.meta.env.DEV) {
+      (window as unknown as { __otsChart?: IChartApi }).__otsChart = chart;
+    }
+    candleSeriesRef.current = candleSeries;
+    volumeSeriesRef.current = volumeSeries;
 
     return () => {
       resizeObserver.disconnect();
@@ -315,6 +328,7 @@ export function CandlestickChart({
       chart.unsubscribeCrosshairMove(handleCrosshairMove);
       chart.unsubscribeClick(handleClick);
       chart.remove();
+      prevCandlesSigRef.current = null;
       chartRef.current = null;
       candleSeriesRef.current = null;
       volumeSeriesRef.current = null;
@@ -392,8 +406,10 @@ export function CandlestickChart({
     const lastTime = candles[candles.length - 1]!.time;
     const prevSig = prevCandlesSigRef.current;
 
+    // Only patch the tail when the live series already holds the same history we last pushed
     const canIncrementalUpdate =
       prevSig !== null &&
+      candlesByTimeRef.current.size >= prevSig.len - 2 &&
       prevSig.firstTime === firstTime &&
       lastTime >= prevSig.lastTime &&
       candles.length >= prevSig.len &&
@@ -462,8 +478,20 @@ export function CandlestickChart({
     prevCandlesSigRef.current = { firstTime, lastTime, len: candles.length };
     candleSeries.setData(candleData);
     volumeSeries.setData(volumeData);
-    recomputeBadges();
-  }, [candles, settings.upColor, settings.downColor, recomputeBadges]);
+    const visibleBars = Math.min(candles.length, 120);
+    const fromIdx = Math.max(0, candles.length - visibleBars);
+    const toIdx = Math.max(fromIdx + 35, candles.length + 4);
+    const raf = window.requestAnimationFrame(() => {
+      const ts = chartRef.current?.timeScale();
+      if (ts && typeof ts.setVisibleLogicalRange === 'function') {
+        ts.setVisibleLogicalRange({ from: fromIdx, to: toIdx });
+      } else {
+        ts?.fitContent();
+      }
+      recomputeBadges();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [candles, settings.upColor, settings.downColor, recomputeBadges, seriesEpoch]);
 
   // Sync horizontal price lines (user drawings + strategy price lines such as Grid levels)
   useEffect(() => {
@@ -551,11 +579,24 @@ export function CandlestickChart({
     return () => window.cancelAnimationFrame(raf);
   }, [strategyIntents, candles, recomputeBadges]);
 
-  // Trigger fitContent when requested or when symbol/timeframe changes
+  // Trigger clean TradingView/Binance-style framing when requested or when symbol/timeframe changes
   useEffect(() => {
     if (fitTrigger > 0) {
-      chartRef.current?.timeScale().fitContent();
-      window.requestAnimationFrame(() => recomputeBadges());
+      const raf = window.requestAnimationFrame(() => {
+        const len = candlesByTimeRef.current.size;
+        if (len === 0) return;
+        const visibleBars = Math.min(len, 130);
+        const fromIdx = Math.max(0, len - visibleBars);
+        const toIdx = Math.max(fromIdx + 35, len + 5);
+        const ts = chartRef.current?.timeScale();
+        if (ts && typeof ts.setVisibleLogicalRange === 'function') {
+          ts.setVisibleLogicalRange({ from: fromIdx, to: toIdx });
+        } else {
+          ts?.fitContent();
+        }
+        recomputeBadges();
+      });
+      return () => window.cancelAnimationFrame(raf);
     }
   }, [fitTrigger, recomputeBadges]);
 
@@ -725,7 +766,12 @@ export function CandlestickChart({
         </div>
       ) : null}
 
-      <div ref={containerRef} className="h-full w-full" data-testid="candlestick-chart" />
+      <div
+        ref={containerRef}
+        className="h-full w-full"
+        data-testid="candlestick-chart"
+        data-candle-count={candles.length}
+      />
     </div>
   );
 }

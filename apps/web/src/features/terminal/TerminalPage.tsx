@@ -192,6 +192,19 @@ export function TerminalPage() {
   const [strategyPriceLines, setStrategyPriceLines] = useState<StrategyPriceLine[]>(
     () => initialSessionUi?.backtestReport?.priceLines ?? [],
   );
+  const [strategyVisualContext, setStrategyVisualContext] = useState<{
+    market: MarketId;
+    symbol: string;
+    timeframe: Timeframe;
+  } | null>(() =>
+    initialSessionUi?.backtestReport
+      ? {
+          market: initialSessionUi.backtestReport.snapshot.market,
+          symbol: initialSessionUi.backtestReport.snapshot.symbol,
+          timeframe: initialSessionUi.backtestReport.snapshot.timeframe,
+        }
+      : null,
+  );
   const [showStrategyOnChart, setShowStrategyOnChart] = useState<boolean>(
     () => initialSessionUi?.showStrategyOnChart ?? true,
   );
@@ -538,6 +551,7 @@ export function TerminalPage() {
     const controller = new AbortController();
     let cancelled = false;
     consecutiveBgFailuresRef.current = 0;
+    candlesLengthRef.current = 0;
 
     setCandles([]);
     setIsWsLive(false);
@@ -546,7 +560,8 @@ export function TerminalPage() {
 
     void getCachedCandles(prefs.market, prefs.symbol, prefs.timeframe).then((cached) => {
       if (cancelled) return;
-      if (cached && cached.candles.length > 0) {
+      if (cached && cached.candles.length >= 10) {
+        candlesLengthRef.current = cached.candles.length;
         setCandles(cached.candles);
         setLastUpdatedAt(cached.savedAt);
         setStatus(isBrowserOnline ? 'stale' : 'offline');
@@ -742,6 +757,11 @@ export function TerminalPage() {
         setStrategyIntents(res.intents);
         setStrategyOverlays(res.overlays);
         setStrategyPriceLines(res.priceLines ?? []);
+        setStrategyVisualContext({
+          market: prefs.market,
+          symbol: prefs.symbol,
+          timeframe: prefs.timeframe,
+        });
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -830,6 +850,11 @@ export function TerminalPage() {
         setStrategyOverlays(res.overlays);
         setStrategyIntents(res.intents);
         setStrategyPriceLines(res.priceLines);
+        setStrategyVisualContext({
+          market: res.snapshot.market,
+          symbol: res.snapshot.symbol,
+          timeframe: res.snapshot.timeframe,
+        });
         setShowStrategyOnChart(true);
       })
       .catch((err: unknown) => {
@@ -911,6 +936,13 @@ export function TerminalPage() {
         setStrategyOverlays(res.overlays);
         setStrategyIntents(res.intents);
         setStrategyPriceLines(res.priceLines);
+        if (res.session) {
+          setStrategyVisualContext({
+            market: res.session.market,
+            symbol: res.session.symbol,
+            timeframe: res.session.timeframe,
+          });
+        }
         setShowStrategyOnChart(true);
       })
       .catch((err: unknown) => {
@@ -1255,6 +1287,9 @@ export function TerminalPage() {
                   strategyOverlays={[
                     ...indicatorOverlays,
                     ...(showStrategyOnChart &&
+                    strategyVisualContext?.market === prefs.market &&
+                    strategyVisualContext?.symbol === prefs.symbol &&
+                    strategyVisualContext?.timeframe === prefs.timeframe &&
                     (strategyLifecycle === 'running' ||
                       strategyLifecycle === 'paused' ||
                       backtestReport !== null ||
@@ -1265,6 +1300,9 @@ export function TerminalPage() {
                   ]}
                   strategyIntents={
                     showStrategyOnChart &&
+                    strategyVisualContext?.market === prefs.market &&
+                    strategyVisualContext?.symbol === prefs.symbol &&
+                    strategyVisualContext?.timeframe === prefs.timeframe &&
                     (strategyLifecycle === 'running' ||
                       strategyLifecycle === 'paused' ||
                       backtestReport !== null ||
@@ -1275,6 +1313,8 @@ export function TerminalPage() {
                   }
                   strategyPriceLines={
                     showStrategyOnChart &&
+                    strategyVisualContext?.market === prefs.market &&
+                    strategyVisualContext?.symbol === prefs.symbol &&
                     (strategyLifecycle === 'running' ||
                       strategyLifecycle === 'paused' ||
                       backtestReport !== null ||

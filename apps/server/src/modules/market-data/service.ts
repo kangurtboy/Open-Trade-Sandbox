@@ -79,7 +79,7 @@ export class MarketDataService {
     const persistedCandles = this.diskCandlesStore.load();
     if (persistedCandles) {
       for (const [key, buf] of Object.entries(persistedCandles)) {
-        if (buf && Array.isArray(buf.candles) && buf.candles.length > 0) {
+        if (buf && Array.isArray(buf.candles) && buf.candles.length >= 10) {
           this.seriesBuffers.set(key, {
             ...buf,
             candles: normalizeCandles(buf.candles).slice(-MAX_BUFFER_CANDLES),
@@ -183,7 +183,16 @@ export class MarketDataService {
       return { stored: 0 };
     }
     const existingKey = `${params.market}:${params.symbol.trim().toUpperCase()}:${params.timeframe}`;
-    const hadExisting = this.seriesBuffers.has(existingKey);
+    const existingBuf = this.seriesBuffers.get(existingKey);
+    // Do not create a 1-candle stub buffer from a live WebSocket tick before historical candles exist!
+    if (
+      params.candles.length < 5 &&
+      params.source === 'Live WebSocket Stream' &&
+      (!existingBuf || existingBuf.candles.length < 15)
+    ) {
+      return { stored: existingBuf?.candles.length ?? 0 };
+    }
+    const hadExisting = existingBuf !== undefined;
     const buf = this.mergeIntoSeriesBuffer({
       market: params.market,
       symbol: params.symbol,

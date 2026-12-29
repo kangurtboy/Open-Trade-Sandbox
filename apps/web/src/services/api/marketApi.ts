@@ -554,6 +554,10 @@ export async function fetchCandles(params: {
       signal: backendCtrl.signal,
       timeoutMs: 22_000,
     }).then((res) => {
+      // Never abort a full 300-bar direct browser fetch for a tiny 1-candle stub!
+      if (limit >= 50 && res.candles.length < 5) {
+        throw new Error('Partial candle stub from backend');
+      }
       directCtrl.abort();
       return res;
     });

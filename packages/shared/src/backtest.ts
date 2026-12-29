@@ -37,6 +37,9 @@ export interface BacktestExecutionConfig {
   leverage: number; // 1..20
   slippageBps: number; // e.g. 2 = 0.02%
   executionDelayCandles?: number; // 0 = next-candle-open (default), 1..2 = simulated latency stress
+  stopLossPct?: number; // Price move % from entry (e.g. 2 = -2% price move); 0/undefined = off
+  takeProfitPct?: number; // Price move % from entry (e.g. 4 = +4% price move); 0/undefined = off
+  trailingStopPct?: number; // Trailing stop distance % from peak price; 0/undefined = off
   makerFeeBpsOverride?: number;
   takerFeeBpsOverride?: number;
   useExchangeFunding: boolean;

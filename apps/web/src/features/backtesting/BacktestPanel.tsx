@@ -214,6 +214,92 @@ export function BacktestPanel({
           </div>
         </div>
 
+        <div className="grid grid-cols-3 gap-1.5">
+          <div className="space-y-1">
+            <label
+              htmlFor="bt-sl"
+              className="text-[10px] font-medium text-rose-600 dark:text-rose-400"
+              title="Stop Loss в % от цены входа (0 = выкл)"
+            >
+              SL (%)
+            </label>
+            <input
+              id="bt-sl"
+              type="number"
+              min={0}
+              max={50}
+              step={0.5}
+              value={config.stopLossPct ?? 0}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  stopLossPct: Math.max(0, Math.min(50, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs text-slate-900 outline-none dark:text-white"
+            />
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="bt-tp"
+              className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400"
+              title="Take Profit в % от цены входа (0 = выкл)"
+            >
+              TP (%)
+            </label>
+            <input
+              id="bt-tp"
+              type="number"
+              min={0}
+              max={200}
+              step={0.5}
+              value={config.takeProfitPct ?? 0}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  takeProfitPct: Math.max(0, Math.min(200, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs text-slate-900 outline-none dark:text-white"
+            />
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="bt-trail"
+              className="text-[10px] font-medium text-amber-600 dark:text-amber-400"
+              title="Trailing Stop в % от максимума цены (0 = выкл)"
+            >
+              Trail (%)
+            </label>
+            <input
+              id="bt-trail"
+              type="number"
+              min={0}
+              max={50}
+              step={0.5}
+              value={config.trailingStopPct ?? 0}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  trailingStopPct: Math.max(0, Math.min(50, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs text-slate-900 outline-none dark:text-white"
+            />
+          </div>
+        </div>
+        {(config.stopLossPct ?? 0) > 0 || (config.takeProfitPct ?? 0) > 0 ? (
+          <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+            При {config.leverage}x:
+            {(config.stopLossPct ?? 0) > 0
+              ? ` SL ≈ -${((config.stopLossPct ?? 0) * config.leverage).toFixed(1)}% маржи`
+              : ''}
+            {(config.takeProfitPct ?? 0) > 0
+              ? ` · TP ≈ +${((config.takeProfitPct ?? 0) * config.leverage).toFixed(1)}% маржи`
+              : ''}
+          </div>
+        ) : null}
+
         <div className="space-y-1">
           <label
             htmlFor="bt-max-dd"

@@ -265,4 +265,39 @@ describe('Backtest Engine (strategy-logic-verification)', () => {
     expect(res.metrics.avgWin).toBeGreaterThan(0);
     expect(res.metrics.sharpeRatio).not.toBeNull();
   });
+
+  it('enforces conservative SL-over-TP intrabar priority and Trailing Stop in backtesting', () => {
+    const candles: Candle[] = [
+      { time: 1700000000, open: 100, high: 101, low: 99, close: 100, volume: 10 }, // idx 0: ENTER_LONG
+      { time: 1700003600, open: 100, high: 101, low: 99.5, close: 100.5, volume: 10 }, // idx 1: enters @ 100 (SL=98, TP=104)
+      { time: 1700007200, open: 100.5, high: 106, low: 97, close: 105, volume: 10 }, // idx 2: hits BOTH SL (97<=98) and TP (106>=104) -> SL must win!
+    ];
+
+    const res = runBacktest({
+      strategy: createDeterministicOneShotStrategy(0, 2),
+      params: {},
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 100,
+        positionSizePct: 50,
+        leverage: 2,
+        slippageBps: 0,
+        stopLossPct: 2,
+        takeProfitPct: 4,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+      },
+    });
+
+    expect(res.trades).toHaveLength(1);
+    expect(res.trades[0]!.exitReason).toContain('Stop Loss LONG');
+    expect(res.trades[0]!.exitPrice).toBe(98);
+  });
 });

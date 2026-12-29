@@ -183,6 +183,9 @@ export function TerminalPage() {
     positionSizePct: 50,
     leverage: 5,
     slippageBps: 2,
+    stopLossPct: 2,
+    takeProfitPct: 4,
+    trailingStopPct: 0,
     useExchangeFunding: true,
     riskLimits: {
       maxLeverage: 20,

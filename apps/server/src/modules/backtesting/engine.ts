@@ -45,6 +45,9 @@ interface OpenPosition {
   entryFee: number;
   fundingPaid: number;
   entryReason: string;
+  stopLossPrice: number | null;
+  takeProfitPrice: number | null;
+  trailingHighWaterMark: number;
 }
 
 function roundToTick(price: number, tickSize: number): number {
@@ -245,6 +248,23 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     cash -= entryFee;
     totalFees += entryFee;
 
+    const slPct = input.execution.stopLossPct ?? 0;
+    const tpPct = input.execution.takeProfitPct ?? 0;
+    const stopLossPrice =
+      slPct > 0
+        ? roundToTick(
+            side === 'LONG' ? entryFillPrice * (1 - slPct / 100) : entryFillPrice * (1 + slPct / 100),
+            input.symbolRules.tickSize,
+          )
+        : null;
+    const takeProfitPrice =
+      tpPct > 0
+        ? roundToTick(
+            side === 'LONG' ? entryFillPrice * (1 + tpPct / 100) : entryFillPrice * (1 - tpPct / 100),
+            input.symbolRules.tickSize,
+          )
+        : null;
+
     posState.current = {
       side,
       entryTime,
@@ -254,6 +274,9 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
       entryFee,
       fundingPaid: 0,
       entryReason: reason,
+      stopLossPrice,
+      takeProfitPrice,
+      trailingHighWaterMark: entryFillPrice,
     };
   };
 
@@ -334,6 +357,72 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
       }
     }
 
+    // 1c. Conservative intrabar Stop Loss / Trailing Stop -> Take Profit check (SL always wins ties!)
+    if (posState.current) {
+      const p = posState.current;
+      const trailPct = input.execution.trailingStopPct ?? 0;
+      const trailingSlPrice =
+        trailPct > 0
+          ? roundToTick(
+              p.side === 'LONG'
+                ? p.trailingHighWaterMark * (1 - trailPct / 100)
+                : p.trailingHighWaterMark * (1 + trailPct / 100),
+              input.symbolRules.tickSize,
+            )
+          : null;
+
+      let effectiveSl: number | null = p.stopLossPrice;
+      let isTrailingActive = false;
+      if (trailingSlPrice !== null) {
+        if (
+          effectiveSl === null ||
+          (p.side === 'LONG' && trailingSlPrice > effectiveSl) ||
+          (p.side === 'SHORT' && trailingSlPrice < effectiveSl)
+        ) {
+          effectiveSl = trailingSlPrice;
+          isTrailingActive = true;
+        }
+      }
+
+      if (p.side === 'LONG') {
+        if (effectiveSl !== null && candle.low <= effectiveSl) {
+          closeOpenPosition(
+            candle.time,
+            Math.min(candle.open, effectiveSl),
+            isTrailingActive
+              ? `Trailing Stop LONG (${effectiveSl.toFixed(2)})`
+              : `Stop Loss LONG (${effectiveSl.toFixed(2)})`,
+          );
+        } else if (p.takeProfitPrice !== null && candle.high >= p.takeProfitPrice) {
+          closeOpenPosition(
+            candle.time,
+            Math.max(candle.open, p.takeProfitPrice),
+            `Take Profit LONG (${p.takeProfitPrice.toFixed(2)})`,
+          );
+        } else if (candle.high > p.trailingHighWaterMark) {
+          p.trailingHighWaterMark = candle.high;
+        }
+      } else {
+        if (effectiveSl !== null && candle.high >= effectiveSl) {
+          closeOpenPosition(
+            candle.time,
+            Math.max(candle.open, effectiveSl),
+            isTrailingActive
+              ? `Trailing Stop SHORT (${effectiveSl.toFixed(2)})`
+              : `Stop Loss SHORT (${effectiveSl.toFixed(2)})`,
+          );
+        } else if (p.takeProfitPrice !== null && candle.low <= p.takeProfitPrice) {
+          closeOpenPosition(
+            candle.time,
+            Math.min(candle.open, p.takeProfitPrice),
+            `Take Profit SHORT (${p.takeProfitPrice.toFixed(2)})`,
+          );
+        } else if (candle.low < p.trailingHighWaterMark) {
+          p.trailingHighWaterMark = candle.low;
+        }
+      }
+    }
+
     // 2. Apply real exchange historical funding events occurring up to candle close
     const candleEndSec = candle.time + TIMEFRAME_MS[input.timeframe] / 1000;
     while (fundingCursor < sortedFunding.length && sortedFunding[fundingCursor]!.time <= candleEndSec) {
@@ -365,6 +454,15 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     const ddPct = peakEquity > 0 ? (dd / peakEquity) * 100 : 0;
     if (dd > maxDrawdown) maxDrawdown = dd;
     if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
+
+    // 3b. Equity Circuit Breaker: force-flatten open position if maxDrawdownPct is breached
+    if (posState.current && ddPct >= input.execution.riskLimits.maxDrawdownPct) {
+      closeOpenPosition(
+        candle.time,
+        candle.close,
+        `Equity Circuit Breaker (просадка ${ddPct.toFixed(1)}% >= ${input.execution.riskLimits.maxDrawdownPct}%)`,
+      );
+    }
 
     equityCurve.push({
       time: candle.time,

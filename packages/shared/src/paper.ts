@@ -68,6 +68,10 @@ export interface PaperPosition {
   entryFee: number;
   fundingPaid: number;
   entryReason: string;
+  stopLossPrice?: number | null;
+  takeProfitPrice?: number | null;
+  liquidationPrice?: number | null;
+  trailingHighWaterMark?: number | null;
   openedAt: number; // Unix seconds (UTC)
   updatedAt: string; // ISO UTC
 }

@@ -23,7 +23,7 @@ import {
   type Timeframe,
 } from '@ots/shared';
 import type { StrategyImplementation } from '../strategy-catalog/types.js';
-import { applySlippageToPrice, evaluateEntryRisk, floorToStep } from './risk.js';
+import { applySlippageToPrice, evaluateEntryRisk, floorToStep, roundToTick } from './risk.js';
 
 export interface StartPaperSessionInput {
   strategy: StrategyImplementation;
@@ -636,6 +636,34 @@ export class PaperTradingEngine {
       time: isoTime,
     });
 
+    const tickSize = session.exchangeSnapshot.tickSize;
+    const slPct = session.execution.stopLossPct ?? 0;
+    const tpPct = session.execution.takeProfitPct ?? 0;
+    const mmr = 0.005;
+    const stopLossPrice =
+      slPct > 0
+        ? roundToTick(
+            side === 'LONG' ? fillPrice * (1 - slPct / 100) : fillPrice * (1 + slPct / 100),
+            tickSize,
+          )
+        : null;
+    const takeProfitPrice =
+      tpPct > 0
+        ? roundToTick(
+            side === 'LONG' ? fillPrice * (1 + tpPct / 100) : fillPrice * (1 - tpPct / 100),
+            tickSize,
+          )
+        : null;
+    const liquidationPrice =
+      session.execution.leverage > 1
+        ? roundToTick(
+            side === 'LONG'
+              ? fillPrice * (1 - Math.max(0.005, 1 / session.execution.leverage - mmr))
+              : fillPrice * (1 + Math.max(0.005, 1 / session.execution.leverage - mmr)),
+            tickSize,
+          )
+        : null;
+
     const position: PaperPosition = {
       id: `demo-pos-${session.symbol}-${candleTime}`,
       mode: 'DEMO',
@@ -652,6 +680,10 @@ export class PaperTradingEngine {
       entryFee: feePaid,
       fundingPaid: 0,
       entryReason: reason,
+      stopLossPrice,
+      takeProfitPrice,
+      liquidationPrice,
+      trailingHighWaterMark: fillPrice,
       openedAt: candleTime,
       updatedAt: isoTime,
     };
@@ -848,6 +880,127 @@ export class PaperTradingEngine {
     // Always mark to market when session exists (even when paused)
     this.markPositionToMarket(this.session.symbol, markPrice, iso);
 
+    // Check live intrabar Liquidation -> Stop Loss / Trailing Stop -> Take Profit -> Equity Circuit Breaker
+    let protectionEvents = 0;
+    const openPos = this.positions.get(this.session.symbol);
+    if (openPos && this.session.status === 'running') {
+      const nowUnixSec = Math.floor(now.getTime() / 1000);
+      const tickSize = this.session.exchangeSnapshot.tickSize;
+      const trailPct = this.session.execution.trailingStopPct ?? 0;
+      const hwm = openPos.trailingHighWaterMark ?? openPos.entryPrice;
+
+      const trailingSl =
+        trailPct > 0
+          ? roundToTick(
+              openPos.side === 'LONG' ? hwm * (1 - trailPct / 100) : hwm * (1 + trailPct / 100),
+              tickSize,
+            )
+          : null;
+
+      let effectiveSl: number | null = openPos.stopLossPrice ?? null;
+      let isTrailing = false;
+      if (trailingSl !== null) {
+        if (
+          effectiveSl === null ||
+          (openPos.side === 'LONG' && trailingSl > effectiveSl) ||
+          (openPos.side === 'SHORT' && trailingSl < effectiveSl)
+        ) {
+          effectiveSl = trailingSl;
+          isTrailing = true;
+        }
+      }
+
+      const liqPrice = openPos.liquidationPrice ?? null;
+      const tpPrice = openPos.takeProfitPrice ?? null;
+      const lowCheck = Math.min(markPrice, latestCandle.low);
+      const highCheck = Math.max(markPrice, latestCandle.high);
+
+      if (openPos.side === 'LONG') {
+        if (liqPrice !== null && lowCheck <= liqPrice) {
+          this.closePositionInternal(
+            openPos,
+            liqPrice,
+            nowUnixSec,
+            iso,
+            `Ликвидация DEMO LONG (<= ${liqPrice.toFixed(2)})`,
+          );
+          if (this.cashBalance < 0) this.cashBalance = 0;
+          protectionEvents += 1;
+        } else if (effectiveSl !== null && lowCheck <= effectiveSl) {
+          this.closePositionInternal(
+            openPos,
+            effectiveSl,
+            nowUnixSec,
+            iso,
+            isTrailing
+              ? `Trailing Stop DEMO LONG (${effectiveSl.toFixed(2)})`
+              : `Stop Loss DEMO LONG (${effectiveSl.toFixed(2)})`,
+          );
+          protectionEvents += 1;
+        } else if (tpPrice !== null && highCheck >= tpPrice) {
+          this.closePositionInternal(
+            openPos,
+            tpPrice,
+            nowUnixSec,
+            iso,
+            `Take Profit DEMO LONG (${tpPrice.toFixed(2)})`,
+          );
+          protectionEvents += 1;
+        } else if (highCheck > hwm) {
+          openPos.trailingHighWaterMark = highCheck;
+        }
+      } else {
+        if (liqPrice !== null && highCheck >= liqPrice) {
+          this.closePositionInternal(
+            openPos,
+            liqPrice,
+            nowUnixSec,
+            iso,
+            `Ликвидация DEMO SHORT (>= ${liqPrice.toFixed(2)})`,
+          );
+          if (this.cashBalance < 0) this.cashBalance = 0;
+          protectionEvents += 1;
+        } else if (effectiveSl !== null && highCheck >= effectiveSl) {
+          this.closePositionInternal(
+            openPos,
+            effectiveSl,
+            nowUnixSec,
+            iso,
+            isTrailing
+              ? `Trailing Stop DEMO SHORT (${effectiveSl.toFixed(2)})`
+              : `Stop Loss DEMO SHORT (${effectiveSl.toFixed(2)})`,
+          );
+          protectionEvents += 1;
+        } else if (tpPrice !== null && lowCheck <= tpPrice) {
+          this.closePositionInternal(
+            openPos,
+            tpPrice,
+            nowUnixSec,
+            iso,
+            `Take Profit DEMO SHORT (${tpPrice.toFixed(2)})`,
+          );
+          protectionEvents += 1;
+        } else if (lowCheck < hwm) {
+          openPos.trailingHighWaterMark = lowCheck;
+        }
+      }
+
+      // Equity Circuit Breaker: force-flatten & pause session if maxDrawdownPct is breached
+      const stillOpen = this.positions.get(this.session.symbol);
+      const ddPct = this.getCurrentDrawdownPct();
+      if (stillOpen && ddPct >= this.session.execution.riskLimits.maxDrawdownPct) {
+        this.closePositionInternal(
+          stillOpen,
+          markPrice,
+          nowUnixSec,
+          iso,
+          `Equity Circuit Breaker (просадка ${ddPct.toFixed(1)}% >= ${this.session.execution.riskLimits.maxDrawdownPct}%)`,
+        );
+        this.session.status = 'paused';
+        protectionEvents += 1;
+      }
+    }
+
     // Evaluate strategy on closed candles only (candles[0..n-2]) to prevent look-ahead bias
     const closedCandles = candles.slice(0, -1);
     const strategyOutput = input.strategy.evaluate(closedCandles, this.session.params);
@@ -961,12 +1114,48 @@ export class PaperTradingEngine {
     this.session.lastTickAt = iso;
     this.lastUpdatedAt = iso;
 
+    // Merge open DEMO position Entry / SL / TP / Liq lines for clear chart visualization
+    const positionLines: StrategyPriceLine[] = [];
+    const activePos = this.positions.get(this.session.symbol);
+    if (activePos) {
+      positionLines.push({
+        id: 'demo-entry',
+        price: activePos.entryPrice,
+        color: '#38bdf8',
+        label: `DEMO ${activePos.side}`,
+      });
+      if (activePos.stopLossPrice) {
+        positionLines.push({
+          id: 'demo-sl',
+          price: activePos.stopLossPrice,
+          color: '#ef5350',
+          label: 'SL',
+        });
+      }
+      if (activePos.takeProfitPrice) {
+        positionLines.push({
+          id: 'demo-tp',
+          price: activePos.takeProfitPrice,
+          color: '#26a69a',
+          label: 'TP',
+        });
+      }
+      if (activePos.liquidationPrice) {
+        positionLines.push({
+          id: 'demo-liq',
+          price: activePos.liquidationPrice,
+          color: '#f59e0b',
+          label: 'LIQ',
+        });
+      }
+    }
+
     return {
       ...this.getState(),
-      eventsProcessed,
+      eventsProcessed: eventsProcessed + protectionEvents,
       intents: this.lastIntents,
       overlays: this.lastOverlays,
-      priceLines: this.lastPriceLines,
+      priceLines: [...this.lastPriceLines, ...positionLines],
     };
   }
 }

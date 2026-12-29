@@ -297,6 +297,81 @@ export function PaperTradingPanel({
           </div>
         </div>
 
+        <div className="grid grid-cols-3 gap-1.5">
+          <div className="space-y-1">
+            <label
+              htmlFor="paper-sl"
+              className="text-[10px] font-medium text-rose-600 dark:text-rose-400"
+            >
+              SL (%)
+            </label>
+            <input
+              id="paper-sl"
+              type="number"
+              min={0}
+              max={50}
+              step={0.5}
+              disabled={isActive}
+              value={config.stopLossPct ?? 0}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  stopLossPct: Math.max(0, Math.min(50, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs disabled:opacity-60"
+            />
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="paper-tp"
+              className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400"
+            >
+              TP (%)
+            </label>
+            <input
+              id="paper-tp"
+              type="number"
+              min={0}
+              max={200}
+              step={0.5}
+              disabled={isActive}
+              value={config.takeProfitPct ?? 0}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  takeProfitPct: Math.max(0, Math.min(200, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs disabled:opacity-60"
+            />
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="paper-trail"
+              className="text-[10px] font-medium text-amber-600 dark:text-amber-400"
+            >
+              Trail (%)
+            </label>
+            <input
+              id="paper-trail"
+              type="number"
+              min={0}
+              max={50}
+              step={0.5}
+              disabled={isActive}
+              value={config.trailingStopPct ?? 0}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  trailingStopPct: Math.max(0, Math.min(50, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs disabled:opacity-60"
+            />
+          </div>
+        </div>
+
         <div className="space-y-1">
           <label htmlFor="paper-stop-behavior" className="text-[11px] text-slate-600 dark:text-slate-300">
             При остановке сессии

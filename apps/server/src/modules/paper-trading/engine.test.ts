@@ -284,4 +284,53 @@ describe('PaperTradingEngine (DEMO)', () => {
     });
     expect(outA.priceLines).toEqual(outB.priceLines);
   });
+
+  it('triggers live Stop Loss / Take Profit and emits Entry/SL/TP/Liq chart priceLines in DEMO', () => {
+    const engine = new PaperTradingEngine(100);
+    const candlesInit = makeCandles([1000, 1000, 1000]);
+    const candlesEnter = makeCandles([1000, 1000, 1000, 1000]);
+    const strategy = makeStubStrategy([
+      {
+        id: 'sl-test',
+        strategyId: 'stub-strategy',
+        strategyVersion: '1.0.0',
+        candleTime: candlesEnter[2]!.time,
+        price: 1000,
+        action: 'ENTER_LONG',
+        side: 'LONG',
+        reason: 'SL/TP test entry',
+      },
+    ]);
+
+    engine.startSession({
+      strategy,
+      params: {},
+      market: 'binance-futures',
+      symbol: 'ETHUSDT',
+      timeframe: '1m',
+      execution: {
+        ...DEFAULT_EXECUTION,
+        slippageBps: 0,
+        stopLossPct: 2, // 980
+        takeProfitPct: 4, // 1040
+      },
+      stopBehavior: 'CLOSE_POSITIONS',
+      exchangeSnapshot: MOCK_SNAPSHOT,
+    });
+
+    engine.processTick({ strategy, candles: candlesInit, fundingHistory: [] });
+    const entered = engine.processTick({ strategy, candles: candlesEnter, fundingHistory: [] });
+    expect(entered.positions).toHaveLength(1);
+    expect(entered.positions[0]!.stopLossPrice).toBe(980);
+    expect(entered.positions[0]!.takeProfitPrice).toBe(1040);
+    expect(entered.priceLines.some((l) => l.label === 'SL')).toBe(true);
+    expect(entered.priceLines.some((l) => l.label === 'TP')).toBe(true);
+
+    // Price drops to 975 -> Stop Loss triggers automatically!
+    const candlesSl = makeCandles([1000, 1000, 1000, 1000, 975]);
+    const afterSl = engine.processTick({ strategy, candles: candlesSl, fundingHistory: [] });
+    expect(afterSl.positions).toHaveLength(0);
+    expect(afterSl.trades).toHaveLength(1);
+    expect(afterSl.trades[0]!.exitReason).toContain('Stop Loss DEMO LONG');
+  });
 });

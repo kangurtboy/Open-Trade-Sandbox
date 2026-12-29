@@ -1,6 +1,7 @@
 import type { PaperStateResponse } from '@ots/shared';
-import { ChevronDown, ChevronUp, ShieldAlert, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
+import { exportTradesCsv } from '../../services/exportUtils';
 
 interface PaperMonitorPanelProps {
   paperState: PaperStateResponse;
@@ -93,6 +94,18 @@ export function PaperMonitorPanel({
             </div>
           ) : null}
 
+          {trades.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => exportTradesCsv(trades, session?.symbol ?? 'DEMO')}
+              title="Экспортировать историю DEMO-сделок в CSV"
+              className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium text-slate-600 dark:text-slate-300"
+            >
+              <Download className="h-3 w-3" />
+              <span>CSV</span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
@@ -129,6 +142,7 @@ export function PaperMonitorPanel({
                     <th className="py-1 pr-2">Объём</th>
                     <th className="py-1 pr-2">Вход</th>
                     <th className="py-1 pr-2">Марк</th>
+                    <th className="py-1 pr-2">SL / TP / Liq</th>
                     <th className="py-1 pr-2">Маржа</th>
                     <th className="py-1 pr-2">Нереал. PnL</th>
                     <th className="py-1 text-right">Действие</th>
@@ -151,6 +165,19 @@ export function PaperMonitorPanel({
                       <td className="py-1.5 pr-2">{pos.quantity}</td>
                       <td className="py-1.5 pr-2">{pos.entryPrice.toFixed(pricePrecision)}</td>
                       <td className="py-1.5 pr-2">{pos.markPrice.toFixed(pricePrecision)}</td>
+                      <td className="py-1.5 pr-2 text-[10px]">
+                        <span className="text-rose-500">
+                          {pos.stopLossPrice ? pos.stopLossPrice.toFixed(pricePrecision) : '—'}
+                        </span>
+                        {' / '}
+                        <span className="text-emerald-500">
+                          {pos.takeProfitPrice ? pos.takeProfitPrice.toFixed(pricePrecision) : '—'}
+                        </span>
+                        {' / '}
+                        <span className="text-amber-500">
+                          {pos.liquidationPrice ? pos.liquidationPrice.toFixed(pricePrecision) : '—'}
+                        </span>
+                      </td>
                       <td className="py-1.5 pr-2">${pos.marginUsed.toFixed(2)}</td>
                       <td
                         className={`py-1.5 pr-2 font-semibold ${

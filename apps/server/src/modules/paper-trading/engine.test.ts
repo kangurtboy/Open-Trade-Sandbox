@@ -333,4 +333,105 @@ describe('PaperTradingEngine (DEMO)', () => {
     expect(afterSl.trades).toHaveLength(1);
     expect(afterSl.trades[0]!.exitReason).toContain('Stop Loss DEMO LONG');
   });
+
+  it('prevents phantom stop-out on entry candle pre-entry wick, fills TP as LIMIT maker, and allows clean Circuit Breaker resume', () => {
+    const engine = new PaperTradingEngine(100);
+    const candlesInit = makeCandles([1000, 1000, 1000], 1_700_000_000, 3600);
+    const candlesEnter: Candle[] = [
+      ...candlesInit,
+      // Forming entry candle had an earlier low wick at 950 BEFORE entry, but live markPrice is 1000!
+      { time: 1_700_000_000 + 3 * 3600, open: 990, high: 1010, low: 950, close: 1000, volume: 100 },
+    ];
+    const strategy = makeStubStrategy([
+      {
+        id: 'phantom-check',
+        strategyId: 'stub-strategy',
+        strategyVersion: '1.0.0',
+        candleTime: candlesEnter[2]!.time,
+        price: 1000,
+        action: 'ENTER_LONG',
+        side: 'LONG',
+        reason: 'Entry mid-candle',
+      },
+    ]);
+
+    engine.startSession({
+      strategy,
+      params: {},
+      market: 'binance-futures',
+      symbol: 'ETHUSDT',
+      timeframe: '1h',
+      execution: {
+        ...DEFAULT_EXECUTION,
+        slippageBps: 10,
+        stopLossPct: 2,
+        takeProfitPct: 4,
+        riskLimits: { maxLeverage: 20, maxPositionSizePct: 100, maxDrawdownPct: 10 },
+      },
+      stopBehavior: 'CLOSE_POSITIONS',
+      exchangeSnapshot: MOCK_SNAPSHOT,
+    });
+
+    engine.processTick({ strategy, candles: candlesInit, fundingHistory: [] });
+    const entered = engine.processTick({ strategy, candles: candlesEnter, fundingHistory: [] });
+    expect(entered.positions).toHaveLength(1);
+
+    // Second tick on the SAME forming entry candle (still low=950 from before entry, live markPrice=1002):
+    // MUST NOT phantom-stop out!
+    const sameCandleTick: Candle[] = [
+      ...candlesInit,
+      { time: 1_700_000_000 + 3 * 3600, open: 990, high: 1010, low: 950, close: 1002, volume: 120 },
+    ];
+    const stillOpen = engine.processTick({ strategy, candles: sameCandleTick, fundingHistory: [] });
+    expect(stillOpen.positions).toHaveLength(1);
+    expect(stillOpen.trades).toHaveLength(0);
+
+    // Next candle hits Take Profit (1041+) -> fills as LIMIT Maker with 0 slippage!
+    const tpCandle: Candle[] = [
+      ...sameCandleTick,
+      { time: 1_700_000_000 + 4 * 3600, open: 1005, high: 1050, low: 1004, close: 1045, volume: 150 },
+    ];
+    const afterTp = engine.processTick({ strategy, candles: tpCandle, fundingHistory: [] });
+    expect(afterTp.positions).toHaveLength(0);
+    expect(afterTp.trades).toHaveLength(1);
+    expect(afterTp.trades[0]!.exitReason).toContain('Take Profit DEMO LONG');
+    expect(afterTp.orders[0]!.type).toBe('LIMIT');
+    expect(afterTp.orders[0]!.slippageBps).toBe(0);
+
+    // Verify Circuit Breaker resume re-anchors peakEquity cleanly
+    const cbEngine = new PaperTradingEngine(100);
+    cbEngine.startSession({
+      strategy,
+      params: {},
+      market: 'binance-futures',
+      symbol: 'ETHUSDT',
+      timeframe: '1h',
+      execution: {
+        ...DEFAULT_EXECUTION,
+        slippageBps: 0,
+        leverage: 5,
+        positionSizePct: 50,
+        riskLimits: { maxLeverage: 20, maxPositionSizePct: 100, maxDrawdownPct: 5 },
+      },
+      stopBehavior: 'CLOSE_POSITIONS',
+      exchangeSnapshot: MOCK_SNAPSHOT,
+    });
+    cbEngine.processTick({ strategy, candles: candlesInit, fundingHistory: [] });
+    cbEngine.processTick({ strategy, candles: candlesEnter, fundingHistory: [] });
+    // Price drops -3% with 5x on 50% margin -> -7.5% equity drawdown >= 5% -> Circuit Breaker pauses!
+    const dropCandle: Candle[] = [
+      ...candlesInit,
+      { time: 1_700_000_000 + 3 * 3600, open: 1000, high: 1000, low: 970, close: 970, volume: 100 },
+    ];
+    const paused = cbEngine.processTick({ strategy, candles: dropCandle, fundingHistory: [] });
+    expect(paused.session?.status).toBe('paused');
+    expect(paused.positions).toHaveLength(0);
+
+    // Manual resume re-anchors peakEquity so session stays running on subsequent ticks
+    const resumed = cbEngine.resumeSession();
+    expect(resumed.session?.status).toBe('running');
+    expect(resumed.account.drawdownPct).toBe(0);
+    const ledgerSum = resumed.ledger.reduce((acc, e) => acc + e.amount, 0);
+    expect(ledgerSum).toBeCloseTo(resumed.account.cashBalance, 3);
+  });
 });

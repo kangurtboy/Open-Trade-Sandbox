@@ -288,6 +288,32 @@ export function BacktestPanel({
             />
           </div>
         </div>
+        {(config.trailingStopPct ?? 0) > 0 ? (
+          <div className="space-y-1">
+            <label
+              htmlFor="bt-trail-act"
+              className="text-[10px] font-medium text-amber-600 dark:text-amber-400"
+              title="Порог прибыли в % движения цены, после которого активируется Trailing Stop"
+            >
+              Активация Trailing (% прибыли от входа)
+            </label>
+            <input
+              id="bt-trail-act"
+              type="number"
+              min={0}
+              max={200}
+              step={0.5}
+              value={config.trailingActivationPct ?? 0}
+              onChange={(e) =>
+                onChangeConfig({
+                  ...config,
+                  trailingActivationPct: Math.max(0, Math.min(200, Number(e.target.value))),
+                })
+              }
+              className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs text-slate-900 outline-none dark:text-white"
+            />
+          </div>
+        ) : null}
         {(config.stopLossPct ?? 0) > 0 || (config.takeProfitPct ?? 0) > 0 ? (
           <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
             При {config.leverage}x:

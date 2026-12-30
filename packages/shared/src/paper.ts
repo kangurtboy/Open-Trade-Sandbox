@@ -73,6 +73,7 @@ export interface PaperPosition {
   liquidationPrice?: number | null;
   trailingHighWaterMark?: number | null;
   openedAt: number; // Unix seconds (UTC)
+  openedCandleTime?: number; // Candle open Unix seconds (UTC) when opened
   updatedAt: string; // ISO UTC
 }
 

@@ -40,6 +40,7 @@ export interface BacktestExecutionConfig {
   stopLossPct?: number; // Price move % from entry (e.g. 2 = -2% price move); 0/undefined = off
   takeProfitPct?: number; // Price move % from entry (e.g. 4 = +4% price move); 0/undefined = off
   trailingStopPct?: number; // Trailing stop distance % from peak price; 0/undefined = off
+  trailingActivationPct?: number; // Profit % move from entry required before trailing stop arms; 0 = immediate/in-profit
   makerFeeBpsOverride?: number;
   takerFeeBpsOverride?: number;
   useExchangeFunding: boolean;

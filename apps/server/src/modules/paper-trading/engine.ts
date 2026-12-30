@@ -379,12 +379,25 @@ export class PaperTradingEngine {
   }
 
   public resumeSession(now = new Date()): PaperStateResponse {
+    const iso = now.toISOString();
     if (this.session && this.session.status === 'paused') {
+      // If resuming manually after an Equity Circuit Breaker pause, re-anchor peakEquity
+      // to current equity so the session does not immediately re-pause on the very next tick.
+      if (this.getCurrentDrawdownPct() >= this.session.execution.riskLimits.maxDrawdownPct) {
+        const currentEquity = this.getCurrentEquity();
+        this.peakEquity = currentEquity;
+        this.appendLedger({
+          type: 'RESET',
+          amount: 0,
+          note: `Ручное возобновление DEMO после Circuit Breaker — базовый пик эквити обновлён до $${currentEquity.toFixed(2)}`,
+          time: iso,
+        });
+      }
       this.session = {
         ...this.session,
         status: 'running',
       };
-      this.lastUpdatedAt = now.toISOString();
+      this.lastUpdatedAt = iso;
     }
     return this.getState();
   }
@@ -475,17 +488,24 @@ export class PaperTradingEngine {
     rawPrice: number;
     reason: string;
     isoTime: string;
+    fillMode?: 'MARKET_TAKER' | 'LIMIT_MAKER' | 'LIQUIDATION';
   }): { order: PaperOrder; fillPrice: number; feePaid: number } {
-    const { session, side, quantity, rawPrice, reason, isoTime } = params;
-    const fillPrice = applySlippageToPrice(
-      rawPrice,
-      side,
-      session.execution.slippageBps,
-      session.exchangeSnapshot.tickSize,
-    );
+    const { session, side, quantity, rawPrice, reason, isoTime, fillMode = 'MARKET_TAKER' } = params;
+    const fillPrice =
+      fillMode === 'MARKET_TAKER'
+        ? applySlippageToPrice(
+            rawPrice,
+            side,
+            session.execution.slippageBps,
+            session.exchangeSnapshot.tickSize,
+          )
+        : roundToTick(rawPrice, session.exchangeSnapshot.tickSize);
     const notional = quantity * fillPrice;
-    const takerBps = this.getEffectiveTakerFeeBps(session);
-    const feePaid = round6(notional * (takerBps / 10_000));
+    const feeBps =
+      fillMode === 'LIMIT_MAKER'
+        ? this.getEffectiveMakerFeeBps(session)
+        : this.getEffectiveTakerFeeBps(session);
+    const feePaid = round6(notional * (feeBps / 10_000));
 
     this.orderSeq += 1;
     const statusHistory: PaperOrder['statusHistory'] = [
@@ -518,14 +538,15 @@ export class PaperTradingEngine {
       market: session.market,
       symbol: session.symbol,
       side,
-      type: 'MARKET',
+      type: fillMode === 'LIMIT_MAKER' ? 'LIMIT' : 'MARKET',
       status: 'FILLED',
       requestedQty: quantity,
       filledQty: quantity,
       remainingQty: 0,
       avgFillPrice: fillPrice,
+      ...(fillMode === 'LIMIT_MAKER' ? { limitPrice: fillPrice } : {}),
       feePaid,
-      slippageBps: session.execution.slippageBps,
+      slippageBps: fillMode === 'MARKET_TAKER' ? session.execution.slippageBps : 0,
       reason,
       createdAt: isoTime,
       updatedAt: isoTime,
@@ -578,6 +599,7 @@ export class PaperTradingEngine {
     candleTime: number,
     isoTime: string,
     reason: string,
+    openedCandleTime?: number,
   ): boolean {
     const orderSide: PaperOrderSide = side === 'LONG' ? 'BUY' : 'SELL';
     const previewPrice = applySlippageToPrice(
@@ -685,6 +707,7 @@ export class PaperTradingEngine {
       liquidationPrice,
       trailingHighWaterMark: fillPrice,
       openedAt: candleTime,
+      ...(openedCandleTime !== undefined ? { openedCandleTime } : {}),
       updatedAt: isoTime,
     };
 
@@ -699,6 +722,7 @@ export class PaperTradingEngine {
     exitTimeSec: number,
     isoTime: string,
     exitReason: string,
+    fillMode: 'MARKET_TAKER' | 'LIMIT_MAKER' | 'LIQUIDATION' = 'MARKET_TAKER',
   ): void {
     const closeSide: PaperOrderSide = pos.side === 'LONG' ? 'SELL' : 'BUY';
 
@@ -714,6 +738,7 @@ export class PaperTradingEngine {
         rawPrice: rawExitPrice,
         reason: exitReason,
         isoTime,
+        fillMode,
       });
       exitPrice = exec.fillPrice;
       exitFee = exec.feePaid;
@@ -722,10 +747,18 @@ export class PaperTradingEngine {
       exitFee = round6(pos.quantity * exitPrice * (5 / 10_000));
     }
 
-    const grossPnl =
+    let grossPnl =
       pos.side === 'LONG'
         ? (exitPrice - pos.entryPrice) * pos.quantity
         : (pos.entryPrice - exitPrice) * pos.quantity;
+
+    if (fillMode === 'LIQUIDATION') {
+      // Isolated margin cap: liquidation loss cannot drain free balance beyond position's isolated margin
+      const maxRemainingLoss = Math.max(0, pos.marginUsed - pos.entryFee);
+      if (grossPnl - exitFee < -maxRemainingLoss) {
+        grossPnl = round6(-maxRemainingLoss + exitFee);
+      }
+    }
 
     this.cashBalance = round6(this.cashBalance + grossPnl);
     this.realizedPnl = round6(this.realizedPnl + grossPnl);
@@ -887,15 +920,26 @@ export class PaperTradingEngine {
       const nowUnixSec = Math.floor(now.getTime() / 1000);
       const tickSize = this.session.exchangeSnapshot.tickSize;
       const trailPct = this.session.execution.trailingStopPct ?? 0;
+      const activationPct = this.session.execution.trailingActivationPct ?? 0;
       const hwm = openPos.trailingHighWaterMark ?? openPos.entryPrice;
+      const peakGainPct =
+        openPos.entryPrice > 0
+          ? openPos.side === 'LONG'
+            ? ((hwm - openPos.entryPrice) / openPos.entryPrice) * 100
+            : ((openPos.entryPrice - hwm) / openPos.entryPrice) * 100
+          : 0;
+      const trailingArmed =
+        trailPct > 0 &&
+        (activationPct > 0
+          ? peakGainPct >= activationPct
+          : !openPos.stopLossPrice || peakGainPct > 0);
 
-      const trailingSl =
-        trailPct > 0
-          ? roundToTick(
-              openPos.side === 'LONG' ? hwm * (1 - trailPct / 100) : hwm * (1 + trailPct / 100),
-              tickSize,
-            )
-          : null;
+      const trailingSl = trailingArmed
+        ? roundToTick(
+            openPos.side === 'LONG' ? hwm * (1 - trailPct / 100) : hwm * (1 + trailPct / 100),
+            tickSize,
+          )
+        : null;
 
       let effectiveSl: number | null = openPos.stopLossPrice ?? null;
       let isTrailing = false;
@@ -912,8 +956,14 @@ export class PaperTradingEngine {
 
       const liqPrice = openPos.liquidationPrice ?? null;
       const tpPrice = openPos.takeProfitPrice ?? null;
-      const lowCheck = Math.min(markPrice, latestCandle.low);
-      const highCheck = Math.max(markPrice, latestCandle.high);
+      // On the forming candle where the position was just opened, candle.low / candle.high
+      // contain price action from BEFORE our entry — only check live markPrice on the entry candle!
+      const isEntryCandle =
+        openPos.openedCandleTime !== undefined
+          ? latestCandle.time <= openPos.openedCandleTime
+          : openPos.openedAt >= latestCandle.time;
+      const lowCheck = isEntryCandle ? markPrice : Math.min(markPrice, latestCandle.low);
+      const highCheck = isEntryCandle ? markPrice : Math.max(markPrice, latestCandle.high);
 
       if (openPos.side === 'LONG') {
         if (liqPrice !== null && lowCheck <= liqPrice) {
@@ -923,8 +973,8 @@ export class PaperTradingEngine {
             nowUnixSec,
             iso,
             `Ликвидация DEMO LONG (<= ${liqPrice.toFixed(2)})`,
+            'LIQUIDATION',
           );
-          if (this.cashBalance < 0) this.cashBalance = 0;
           protectionEvents += 1;
         } else if (effectiveSl !== null && lowCheck <= effectiveSl) {
           this.closePositionInternal(
@@ -935,6 +985,7 @@ export class PaperTradingEngine {
             isTrailing
               ? `Trailing Stop DEMO LONG (${effectiveSl.toFixed(2)})`
               : `Stop Loss DEMO LONG (${effectiveSl.toFixed(2)})`,
+            'MARKET_TAKER',
           );
           protectionEvents += 1;
         } else if (tpPrice !== null && highCheck >= tpPrice) {
@@ -944,6 +995,7 @@ export class PaperTradingEngine {
             nowUnixSec,
             iso,
             `Take Profit DEMO LONG (${tpPrice.toFixed(2)})`,
+            'LIMIT_MAKER',
           );
           protectionEvents += 1;
         } else if (highCheck > hwm) {
@@ -957,8 +1009,8 @@ export class PaperTradingEngine {
             nowUnixSec,
             iso,
             `Ликвидация DEMO SHORT (>= ${liqPrice.toFixed(2)})`,
+            'LIQUIDATION',
           );
-          if (this.cashBalance < 0) this.cashBalance = 0;
           protectionEvents += 1;
         } else if (effectiveSl !== null && highCheck >= effectiveSl) {
           this.closePositionInternal(
@@ -969,6 +1021,7 @@ export class PaperTradingEngine {
             isTrailing
               ? `Trailing Stop DEMO SHORT (${effectiveSl.toFixed(2)})`
               : `Stop Loss DEMO SHORT (${effectiveSl.toFixed(2)})`,
+            'MARKET_TAKER',
           );
           protectionEvents += 1;
         } else if (tpPrice !== null && lowCheck <= tpPrice) {
@@ -978,6 +1031,7 @@ export class PaperTradingEngine {
             nowUnixSec,
             iso,
             `Take Profit DEMO SHORT (${tpPrice.toFixed(2)})`,
+            'LIMIT_MAKER',
           );
           protectionEvents += 1;
         } else if (lowCheck < hwm) {
@@ -1051,6 +1105,7 @@ export class PaperTradingEngine {
                 nowUnixSec,
                 iso,
                 intent.reason,
+                latestCandle.time,
               );
             }
             eventsProcessed += 1;
@@ -1072,6 +1127,7 @@ export class PaperTradingEngine {
                 nowUnixSec,
                 iso,
                 intent.reason,
+                latestCandle.time,
               );
             }
             eventsProcessed += 1;

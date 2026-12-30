@@ -300,4 +300,111 @@ describe('Backtest Engine (strategy-logic-verification)', () => {
     expect(res.trades[0]!.exitReason).toContain('Stop Loss LONG');
     expect(res.trades[0]!.exitPrice).toBe(98);
   });
+
+  it('fills Take Profit as LIMIT_MAKER (maker fee, 0 slippage), clamps isolated liquidation loss, and respects trailingActivationPct', () => {
+    // 1. Maker TP test: entry @ 100 (+10 bps slippage = 100.10), TP @ +4% (104.10) with 0 slippage & maker 2 bps
+    const tpCandles: Candle[] = [
+      { time: 1700000000, open: 100, high: 101, low: 99, close: 100, volume: 10 },
+      { time: 1700003600, open: 100, high: 101, low: 99.5, close: 100.5, volume: 10 },
+      { time: 1700007200, open: 101, high: 106, low: 100.5, close: 105, volume: 10 },
+    ];
+    const tpRes = runBacktest({
+      strategy: createDeterministicOneShotStrategy(0, 2),
+      params: {},
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles: tpCandles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees, // maker 2 bps, taker 5 bps
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 100,
+        positionSizePct: 50,
+        leverage: 2,
+        slippageBps: 10, // 0.1%
+        takeProfitPct: 4,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+      },
+    });
+    expect(tpRes.trades).toHaveLength(1);
+    const tpTrade = tpRes.trades[0]!;
+    expect(tpTrade.exitReason).toContain('Take Profit LONG');
+    // Entry = 100 * 1.001 = 100.10; TP = 100.10 * 1.04 = 104.10 (no adverse slippage deducted!)
+    expect(tpTrade.entryPrice).toBeCloseTo(100.1, 2);
+    expect(tpTrade.exitPrice).toBeCloseTo(104.1, 2);
+    const expectedEntryFee = tpTrade.quantity * tpTrade.entryPrice * (5 / 10_000);
+    const expectedExitMakerFee = tpTrade.quantity * tpTrade.exitPrice * (2 / 10_000);
+    expect(tpTrade.feesPaid).toBeCloseTo(expectedEntryFee + expectedExitMakerFee, 4);
+
+    // 2. Isolated margin liquidation clamp: $1000 capital, 20% size ($200 isolated margin), 10x leverage
+    // Flash crash drops -40% -> free cash (~$800) must remain protected!
+    const liqCandles: Candle[] = [
+      { time: 1700000000, open: 100, high: 101, low: 99, close: 100, volume: 10 },
+      { time: 1700003600, open: 100, high: 101, low: 99, close: 100, volume: 10 },
+      { time: 1700007200, open: 100, high: 100, low: 60, close: 95, volume: 50 },
+    ];
+    const liqRes = runBacktest({
+      strategy: createDeterministicOneShotStrategy(0, 2),
+      params: {},
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles: liqCandles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 1000,
+        positionSizePct: 20, // $200 isolated margin
+        leverage: 10,
+        slippageBps: 50,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 20, maxPositionSizePct: 100, maxDrawdownPct: 100 },
+      },
+    });
+    expect(liqRes.metrics.liquidationsCount).toBe(1);
+    // Account cannot lose more than the $200 isolated margin allocated to this position
+    expect(liqRes.metrics.finalEquity).toBeGreaterThanOrEqual(799.5);
+
+    // 3. Trailing Stop activation threshold: SL=2%, Trail=1%, Activation=3%
+    // Bar 1 enters @ 100, dips to 98.5 (-1.5%) -> must NOT be stopped out by Trail 1% before +3% activation!
+    // Bar 2 rallies to 104 (+4% >= 3% activation -> HWM=104, arms trailing SL at 102.96)
+    // Bar 3 pulls back to 102 -> triggers Trailing Stop @ 102.96!
+    const trailCandles: Candle[] = [
+      { time: 1700000000, open: 100, high: 101, low: 99, close: 100, volume: 10 },
+      { time: 1700003600, open: 100, high: 100.5, low: 98.5, close: 100, volume: 10 },
+      { time: 1700007200, open: 100, high: 104, low: 99.5, close: 103.5, volume: 10 },
+      { time: 1700010800, open: 103.5, high: 103.8, low: 102, close: 102.5, volume: 10 },
+    ];
+    const trailRes = runBacktest({
+      strategy: createDeterministicOneShotStrategy(0, 3),
+      params: {},
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles: trailCandles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 100,
+        positionSizePct: 50,
+        leverage: 2,
+        slippageBps: 0,
+        stopLossPct: 2,
+        trailingStopPct: 1,
+        trailingActivationPct: 3,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+      },
+    });
+    expect(trailRes.trades).toHaveLength(1);
+    expect(trailRes.trades[0]!.exitReason).toContain('Trailing Stop LONG');
+    expect(trailRes.trades[0]!.exitPrice).toBeCloseTo(102.96, 2);
+  });
 });

@@ -127,6 +127,7 @@ export const DEFAULT_EXECUTION_CONFIG: BacktestExecutionConfig = {
   stopLossPct: 2,
   takeProfitPct: 4,
   trailingStopPct: 0,
+  trailingActivationPct: 1,
   useExchangeFunding: true,
   riskLimits: {
     maxLeverage: 20,

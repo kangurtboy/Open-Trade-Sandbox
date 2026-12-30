@@ -130,25 +130,45 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     return roundToTick(adjusted, input.symbolRules.tickSize);
   };
 
-  const closeOpenPosition = (exitTime: number, rawExitPrice: number, exitReason: string) => {
+  const closeOpenPosition = (
+    exitTime: number,
+    rawExitPrice: number,
+    exitReason: string,
+    fillMode: 'MARKET_TAKER' | 'LIMIT_MAKER' | 'LIQUIDATION' = 'MARKET_TAKER',
+  ) => {
     const openPos = posState.current;
     if (!openPos) return;
     const closeSide = openPos.side === 'LONG' ? 'SELL' : 'BUY';
-    const exitPrice = applySlippage(rawExitPrice, closeSide);
+    // Take Profit fills as a Limit Maker order (no adverse slippage + maker fee).
+    // Liquidation fills at liqPrice without stacking extra slippage and clamps loss to isolated margin.
+    const exitPrice =
+      fillMode === 'MARKET_TAKER'
+        ? applySlippage(rawExitPrice, closeSide)
+        : roundToTick(rawExitPrice, input.symbolRules.tickSize);
     const exitNotional = openPos.quantity * exitPrice;
-    const exitFee = exitNotional * (effectiveTakerFeeBps / 10_000);
+    const feeBps = fillMode === 'LIMIT_MAKER' ? effectiveMakerFeeBps : effectiveTakerFeeBps;
+    const exitFee = exitNotional * (feeBps / 10_000);
 
-    const grossPnl =
+    let grossPnl =
       openPos.side === 'LONG'
         ? (exitPrice - openPos.entryPrice) * openPos.quantity
         : (openPos.entryPrice - exitPrice) * openPos.quantity;
 
+    const marginUsed = openPos.notional / Math.max(input.execution.leverage, 1);
+    if (fillMode === 'LIQUIDATION') {
+      // Isolated margin cap: a liquidated position cannot drain free cash beyond its allocated margin
+      const maxRemainingLoss = Math.max(0, marginUsed - openPos.entryFee);
+      if (grossPnl - exitFee < -maxRemainingLoss) {
+        grossPnl = -maxRemainingLoss + exitFee;
+      }
+    }
+
     cash += grossPnl - exitFee;
+    if (fillMode === 'LIQUIDATION' && cash < 0) cash = 0;
     totalFees += exitFee;
 
     const feesPaid = openPos.entryFee + exitFee;
     const netPnl = grossPnl - feesPaid - openPos.fundingPaid;
-    const marginUsed = openPos.notional / Math.max(input.execution.leverage, 1);
     const returnPct = marginUsed > 0 ? (netPnl / marginUsed) * 100 : 0;
 
     trades.push({
@@ -340,8 +360,8 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
             candle.time,
             Math.max(liqPrice, candle.low),
             `Ликвидация LONG (внутрисвечная тень <= ${liqPrice.toFixed(2)}, ${input.execution.leverage}x)`,
+            'LIQUIDATION',
           );
-          if (cash < 0) cash = 0;
         }
       } else {
         const liqPrice = lp.entryPrice * (1 + liqDistance);
@@ -351,8 +371,8 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
             candle.time,
             Math.min(liqPrice, candle.high),
             `Ликвидация SHORT (внутрисвечная тень >= ${liqPrice.toFixed(2)}, ${input.execution.leverage}x)`,
+            'LIQUIDATION',
           );
-          if (cash < 0) cash = 0;
         }
       }
     }
@@ -361,15 +381,26 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     if (posState.current) {
       const p = posState.current;
       const trailPct = input.execution.trailingStopPct ?? 0;
-      const trailingSlPrice =
-        trailPct > 0
-          ? roundToTick(
-              p.side === 'LONG'
-                ? p.trailingHighWaterMark * (1 - trailPct / 100)
-                : p.trailingHighWaterMark * (1 + trailPct / 100),
-              input.symbolRules.tickSize,
-            )
-          : null;
+      const activationPct = input.execution.trailingActivationPct ?? 0;
+      const peakGainPct =
+        p.entryPrice > 0
+          ? p.side === 'LONG'
+            ? ((p.trailingHighWaterMark - p.entryPrice) / p.entryPrice) * 100
+            : ((p.entryPrice - p.trailingHighWaterMark) / p.entryPrice) * 100
+          : 0;
+      // Do not allow Trailing Stop to override a wider fixed SL before price moves into profit
+      // (or before reaching trailingActivationPct when specified).
+      const trailingArmed =
+        trailPct > 0 &&
+        (activationPct > 0 ? peakGainPct >= activationPct : p.stopLossPrice === null || peakGainPct > 0);
+      const trailingSlPrice = trailingArmed
+        ? roundToTick(
+            p.side === 'LONG'
+              ? p.trailingHighWaterMark * (1 - trailPct / 100)
+              : p.trailingHighWaterMark * (1 + trailPct / 100),
+            input.symbolRules.tickSize,
+          )
+        : null;
 
       let effectiveSl: number | null = p.stopLossPrice;
       let isTrailingActive = false;
@@ -392,12 +423,14 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
             isTrailingActive
               ? `Trailing Stop LONG (${effectiveSl.toFixed(2)})`
               : `Stop Loss LONG (${effectiveSl.toFixed(2)})`,
+            'MARKET_TAKER',
           );
         } else if (p.takeProfitPrice !== null && candle.high >= p.takeProfitPrice) {
           closeOpenPosition(
             candle.time,
             Math.max(candle.open, p.takeProfitPrice),
             `Take Profit LONG (${p.takeProfitPrice.toFixed(2)})`,
+            'LIMIT_MAKER',
           );
         } else if (candle.high > p.trailingHighWaterMark) {
           p.trailingHighWaterMark = candle.high;
@@ -410,12 +443,14 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
             isTrailingActive
               ? `Trailing Stop SHORT (${effectiveSl.toFixed(2)})`
               : `Stop Loss SHORT (${effectiveSl.toFixed(2)})`,
+            'MARKET_TAKER',
           );
         } else if (p.takeProfitPrice !== null && candle.low <= p.takeProfitPrice) {
           closeOpenPosition(
             candle.time,
             Math.min(candle.open, p.takeProfitPrice),
             `Take Profit SHORT (${p.takeProfitPrice.toFixed(2)})`,
+            'LIMIT_MAKER',
           );
         } else if (candle.low < p.trailingHighWaterMark) {
           p.trailingHighWaterMark = candle.low;

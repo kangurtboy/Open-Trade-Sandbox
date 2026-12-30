@@ -109,4 +109,14 @@ export function registerResearchLabRoutes(
     const { id, expId } = request.params as { id: string; expId: string };
     return researchService.getExperimentDetail(id, expId);
   });
+
+  app.post('/api/v1/research/campaigns/:id/analyze', async (request) => {
+    const { id } = request.params as { id: string };
+    return researchService.analyzeCampaign(id);
+  });
+
+  app.get('/api/v1/research/campaigns/:id/ai-report', async (request) => {
+    const { id } = request.params as { id: string };
+    return researchService.getCampaignAiReport(id);
+  });
 }

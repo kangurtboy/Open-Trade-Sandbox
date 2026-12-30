@@ -272,6 +272,35 @@ describe('Phase 8B Research Campaign Engine (/api/v1/research/*)', () => {
         expect(dash.statusCode).toBe(200);
         expect(dash.json().stats.totalCampaigns).toBe(3);
         expect(dash.json().stats.totalExperimentsRun).toBe(102);
+
+        // 6. Phase 8C Evidence-Based AI Analyst on the 100-experiment campaign
+        const cmp100 = (dash.json().campaigns as { id: string; totalExperiments: number }[]).find(
+          (c) => c.totalExperiments === 100,
+        )!;
+        const aiRes = await app2.inject({
+          method: 'POST',
+          url: `/api/v1/research/campaigns/${cmp100.id}/analyze`,
+        });
+        expect(aiRes.statusCode).toBe(200);
+        const aiReport = aiRes.json();
+        expect(aiReport.datasetSummary.completedExperiments).toBe(100);
+        expect(
+          aiReport.datasetSummary.profitableExperiments + aiReport.datasetSummary.losingExperiments,
+        ).toBe(100);
+        expect(aiReport.bySymbol).toHaveLength(2);
+        expect(aiReport.byTimeframe).toHaveLength(2);
+        expect(aiReport.observedFacts.length).toBeGreaterThan(0);
+        expect(aiReport.observedFacts[0].experimentIds[0]).toMatch(/^EXP-\d{4}$/);
+        expect(aiReport.confidence.criteria.length).toBeGreaterThanOrEqual(3);
+        expect(aiReport.disclaimer).toContain('Live Trading');
+
+        // Persisted AI report can be fetched via GET
+        const aiGet = await app2.inject({
+          method: 'GET',
+          url: `/api/v1/research/campaigns/${cmp100.id}/ai-report`,
+        });
+        expect(aiGet.statusCode).toBe(200);
+        expect(aiGet.json().campaignId).toBe(cmp100.id);
       } finally {
         await app2.close();
       }

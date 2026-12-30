@@ -137,6 +137,73 @@ export interface ResearchCampaignManifest {
   hasAiReport: boolean;
 }
 
+export type EvidenceConfidenceLevel = 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT';
+
+export type ResearchRiskFlagCode =
+  | 'INCONSISTENT_PERFORMANCE'
+  | 'HIGH_DRAWDOWN'
+  | 'FEE_SENSITIVITY'
+  | 'EXCESSIVE_TRADING'
+  | 'OUTLIER_DEPENDENCY'
+  | 'POTENTIAL_OVERFITTING'
+  | 'INSUFFICIENT_SAMPLE_SIZE'
+  | 'ASSET_SPECIFIC'
+  | 'TIMEFRAME_SPECIFIC'
+  | 'FAILED_EXPERIMENTS_PRESENT';
+
+export interface ResearchCitedClaim {
+  statement: string;
+  experimentIds: string[];
+}
+
+export interface ResearchBreakdownRow {
+  key: string;
+  experimentsCount: number;
+  profitableCount: number;
+  medianNetPnlPct: number;
+  medianDrawdownPct: number;
+  medianTrades: number;
+  bestExperimentId: string;
+  worstExperimentId: string;
+}
+
+export interface ResearchRiskFlag {
+  code: ResearchRiskFlagCode;
+  severity: 'info' | 'warning' | 'critical';
+  message: string;
+  experimentIds: string[];
+}
+
+export interface ResearchCampaignAiReport {
+  campaignId: string;
+  generatedAt: string;
+  providerName: string;
+  disclaimer: string;
+  confidence: {
+    level: EvidenceConfidenceLevel;
+    score: number; // 0..100
+    criteria: string[];
+  };
+  datasetSummary: {
+    totalExperiments: number;
+    completedExperiments: number;
+    failedExperiments: number;
+    profitableExperiments: number;
+    losingExperiments: number;
+    medianNetPnlPct: number;
+    bestExperimentId: string | null;
+    worstExperimentId: string | null;
+  };
+  bySymbol: ResearchBreakdownRow[];
+  byTimeframe: ResearchBreakdownRow[];
+  riskFlags: ResearchRiskFlag[];
+  observedFacts: ResearchCitedClaim[];
+  statisticalFindings: ResearchCitedClaim[];
+  possibleExplanations: ResearchCitedClaim[];
+  hypotheses: string[];
+  recommendations: string[];
+}
+
 export interface ResearchDashboardResponse {
   stats: {
     totalCampaigns: number;

@@ -14,6 +14,7 @@ import type {
   Candle,
   FundingRatePoint,
   MarketSpecsResponse,
+  ResearchCampaignAiReport,
   ResearchCampaignConfig,
   ResearchCampaignManifest,
   ResearchCampaignStatus,
@@ -29,6 +30,7 @@ import { AppError } from '../../shared/errors.js';
 import { runBacktest } from '../backtesting/engine.js';
 import type { MarketDataService } from '../market-data/service.js';
 import type { StrategyRegistry } from '../strategy-catalog/registry.js';
+import { generateCampaignAiReport } from './analyst.js';
 
 const MAX_EXPERIMENTS_PER_CAMPAIGN = 1_000;
 const RESEARCH_ENGINE_VERSION = '1.0.0';
@@ -116,6 +118,7 @@ export class ResearchLabService {
   private readonly campaignsDir: string | null;
   private readonly manifests = new Map<string, ResearchCampaignManifest>();
   private readonly experimentDetailsMem = new Map<string, ResearchExperimentDetail>();
+  private readonly aiReportsMem = new Map<string, ResearchCampaignAiReport>();
   private readonly runningPromises = new Map<string, Promise<ResearchCampaignManifest>>();
   private readonly cancelFlags = new Set<string>();
   private campaignSeq = 0;
@@ -792,6 +795,56 @@ export class ResearchLabService {
     }
 
     throw new AppError('BAD_REQUEST', `Эксперимент "${expId}" в кампании "${campaignId}" не найден`);
+  }
+
+  public analyzeCampaign(campaignId: string): ResearchCampaignAiReport {
+    const manifest = this.getCampaign(campaignId);
+    const report = generateCampaignAiReport(manifest, (expId) => {
+      try {
+        return this.getExperimentDetail(campaignId, expId);
+      } catch {
+        return null;
+      }
+    });
+
+    this.aiReportsMem.set(campaignId, report);
+    manifest.hasAiReport = true;
+    manifest.updatedAt = new Date().toISOString();
+    this.persistManifest(manifest);
+
+    const dir = this.getCampaignDir(campaignId);
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      atomicWriteJson(join(dir, 'ai-report.json'), report);
+    }
+    this.appendEvent(campaignId, {
+      event: 'AI_REPORT_GENERATED',
+      confidence: report.confidence.level,
+      score: report.confidence.score,
+      riskFlagsCount: report.riskFlags.length,
+    });
+    return report;
+  }
+
+  public getCampaignAiReport(campaignId: string): ResearchCampaignAiReport {
+    this.getCampaign(campaignId);
+    const mem = this.aiReportsMem.get(campaignId);
+    if (mem) return mem;
+
+    const dir = this.getCampaignDir(campaignId);
+    if (dir) {
+      const filePath = join(dir, 'ai-report.json');
+      if (existsSync(filePath)) {
+        const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as ResearchCampaignAiReport;
+        this.aiReportsMem.set(campaignId, parsed);
+        return parsed;
+      }
+    }
+
+    throw new AppError(
+      'BAD_REQUEST',
+      `ИИ-отчёт для кампании "${campaignId}" ещё не сгенерирован. Запустите анализ.`,
+    );
   }
 
   public getDashboard(): ResearchDashboardResponse {

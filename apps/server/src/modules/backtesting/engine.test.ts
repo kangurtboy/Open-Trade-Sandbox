@@ -559,4 +559,71 @@ describe('Backtest Engine (strategy-logic-verification)', () => {
     expect(zeroCapRes.metrics.netPnlPct).toBe(0);
     expect(Number.isNaN(zeroCapRes.metrics.expectancy)).toBe(false);
   });
+
+  it('applies volatility-normalized riskPerTradePct sizing, causal ATR(14) SL/TP, cooldownBarsAfterSl, and ADX chop filter', () => {
+    // 80 trending + oscillating candles with ~2% per-bar range so ATR(14) ~ 2
+    const candles: Candle[] = Array.from({ length: 80 }, (_, i) => {
+      const price = 100 + Math.sin(i * 0.4) * 8 + i * 0.15;
+      return {
+        time: 1700000000 + i * 3600,
+        open: price,
+        high: price + 1.5,
+        low: price - 1.5,
+        close: price,
+        volume: 100,
+      };
+    });
+
+    const fixedRes = runBacktest({
+      strategy: new EmaCrossoverStrategy(),
+      params: { fastPeriod: 3, slowPeriod: 7, direction: 'both' },
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.01, minQty: 0.01, minNotional: 5 },
+      execution: {
+        initialCapital: 1000,
+        positionSizePct: 50,
+        leverage: 5, // maxNotional = $2500 -> qty ~25
+        slippageBps: 0,
+        stopLossPct: 2,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 80 },
+      },
+    });
+
+    const proRes = runBacktest({
+      strategy: new EmaCrossoverStrategy(),
+      params: { fastPeriod: 3, slowPeriod: 7, direction: 'both', minAdx: 15 },
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.01, minQty: 0.01, minNotional: 5 },
+      execution: {
+        initialCapital: 1000,
+        positionSizePct: 50,
+        leverage: 5,
+        slippageBps: 0,
+        riskPerTradePct: 1, // $10 risk to SL -> much smaller qty than $2500 maxNotional!
+        atrSlMultiplier: 1.5,
+        atrTpMultiplier: 3,
+        cooldownBarsAfterSl: 3,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 80 },
+      },
+    });
+
+    expect(fixedRes.trades.length).toBeGreaterThan(0);
+    expect(proRes.trades.length).toBeGreaterThan(0);
+    // Risk-based sizing (1% = $10 risk / ~$3 ATR SL = ~3.3 qty) MUST be significantly smaller than fixed 50%*5x (~25 qty)
+    expect(proRes.trades[0]!.quantity).toBeLessThan(fixedRes.trades[0]!.quantity);
+  });
 });

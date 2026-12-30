@@ -1,6 +1,7 @@
 import type {
   ApiErrorResponse,
   PaperClosePositionRequest,
+  PaperReconciliationResponse,
   PaperResetAccountRequest,
   PaperStartSessionRequest,
   PaperStateResponse,
@@ -112,6 +113,13 @@ export function resetPaperAccountApi(
   return requestPaper<PaperStateResponse>('/api/v1/paper/account/reset', {
     method: 'POST',
     body: payload ?? { initialCapital: 100 },
+    signal,
+  });
+}
+
+export function reconcilePaperApi(signal?: AbortSignal): Promise<PaperReconciliationResponse> {
+  return requestPaper<PaperReconciliationResponse>('/api/v1/paper/reconcile', {
+    method: 'POST',
     signal,
   });
 }

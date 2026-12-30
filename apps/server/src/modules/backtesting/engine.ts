@@ -63,6 +63,27 @@ function floorToStep(qty: number, stepSize: number): number {
   return Number((steps * stepSize).toFixed(10));
 }
 
+function computeCausalAtr(candles: readonly Candle[], period = 14): (number | null)[] {
+  const result: (number | null)[] = new Array(candles.length).fill(null);
+  if (candles.length <= period || period < 1) return result;
+  const tr: number[] = new Array(candles.length).fill(0);
+  tr[0] = candles[0]!.high - candles[0]!.low;
+  for (let i = 1; i < candles.length; i++) {
+    const c = candles[i]!;
+    const prevClose = candles[i - 1]!.close;
+    tr[i] = Math.max(c.high - c.low, Math.abs(c.high - prevClose), Math.abs(c.low - prevClose));
+  }
+  let sum = 0;
+  for (let i = 1; i <= period; i++) sum += tr[i]!;
+  let atr = sum / period;
+  result[period] = atr;
+  for (let i = period + 1; i < candles.length; i++) {
+    atr = (atr * (period - 1) + tr[i]!) / period;
+    result[i] = atr;
+  }
+  return result;
+}
+
 function detectDataGaps(candles: readonly Candle[], timeframe: Timeframe): DataGap[] {
   const expectedStepSec = TIMEFRAME_MS[timeframe] / 1000;
   const gaps: DataGap[] = [];
@@ -88,6 +109,10 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
       ? normalizedAll.slice(0, -1)
       : normalizedAll;
   const dataGaps = detectDataGaps(candles, input.timeframe);
+  const atrSeries =
+    (input.execution.atrSlMultiplier ?? 0) > 0 || (input.execution.atrTpMultiplier ?? 0) > 0
+      ? computeCausalAtr(candles, 14)
+      : null;
   const strategyOutput = input.strategy.evaluate(candles, input.params);
 
   const effectiveTakerFeeBps = input.execution.takerFeeBpsOverride ?? input.fees.takerFeeBps;
@@ -204,6 +229,7 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     rawEntryPrice: number,
     reason: string,
     currentDrawdownPct: number,
+    causalAtr: number | null,
   ) => {
     // Risk Manager checks (cannot be bypassed by any strategy)
     if (input.execution.leverage > input.execution.riskLimits.maxLeverage) {
@@ -245,8 +271,60 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     const entryFillPrice = applySlippage(rawEntryPrice, side === 'LONG' ? 'BUY' : 'SELL');
     if (entryFillPrice <= 0) return;
 
-    const margin = cash * (input.execution.positionSizePct / 100);
-    const targetNotional = margin * input.execution.leverage;
+    const atrSlMult = input.execution.atrSlMultiplier ?? 0;
+    const atrTpMult = input.execution.atrTpMultiplier ?? 0;
+    const slPct = input.execution.stopLossPct ?? 0;
+    const tpPct = input.execution.takeProfitPct ?? 0;
+
+    const stopLossPrice =
+      atrSlMult > 0 && causalAtr !== null && causalAtr > 0
+        ? roundToTick(
+            side === 'LONG'
+              ? entryFillPrice - causalAtr * atrSlMult
+              : entryFillPrice + causalAtr * atrSlMult,
+            input.symbolRules.tickSize,
+          )
+        : slPct > 0
+          ? roundToTick(
+              side === 'LONG'
+                ? entryFillPrice * (1 - slPct / 100)
+                : entryFillPrice * (1 + slPct / 100),
+              input.symbolRules.tickSize,
+            )
+          : null;
+
+    const takeProfitPrice =
+      atrTpMult > 0 && causalAtr !== null && causalAtr > 0
+        ? roundToTick(
+            side === 'LONG'
+              ? entryFillPrice + causalAtr * atrTpMult
+              : entryFillPrice - causalAtr * atrTpMult,
+            input.symbolRules.tickSize,
+          )
+        : tpPct > 0
+          ? roundToTick(
+              side === 'LONG'
+                ? entryFillPrice * (1 + tpPct / 100)
+                : entryFillPrice * (1 - tpPct / 100),
+              input.symbolRules.tickSize,
+            )
+          : null;
+
+    const maxMargin = cash * (input.execution.positionSizePct / 100);
+    const maxNotional = maxMargin * input.execution.leverage;
+    let targetNotional = maxNotional;
+
+    // Volatility-normalized Risk-% sizing: qty = (cash * riskPerTradePct%) / |entry - SL|, capped by maxNotional
+    const riskPct = input.execution.riskPerTradePct ?? 0;
+    if (riskPct > 0 && stopLossPrice !== null) {
+      const stopDist = Math.abs(entryFillPrice - stopLossPrice);
+      if (stopDist > 0) {
+        const riskBudgetUsdt = cash * (riskPct / 100);
+        const riskSizedNotional = (riskBudgetUsdt / stopDist) * entryFillPrice;
+        targetNotional = Math.min(maxNotional, riskSizedNotional);
+      }
+    }
+
     const rawQty = targetNotional / entryFillPrice;
     const quantity = floorToStep(rawQty, input.symbolRules.stepSize);
 
@@ -274,23 +352,6 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     cash -= entryFee;
     totalFees += entryFee;
 
-    const slPct = input.execution.stopLossPct ?? 0;
-    const tpPct = input.execution.takeProfitPct ?? 0;
-    const stopLossPrice =
-      slPct > 0
-        ? roundToTick(
-            side === 'LONG' ? entryFillPrice * (1 - slPct / 100) : entryFillPrice * (1 + slPct / 100),
-            input.symbolRules.tickSize,
-          )
-        : null;
-    const takeProfitPrice =
-      tpPct > 0
-        ? roundToTick(
-            side === 'LONG' ? entryFillPrice * (1 + tpPct / 100) : entryFillPrice * (1 - tpPct / 100),
-            input.symbolRules.tickSize,
-          )
-        : null;
-
     posState.current = {
       side,
       entryTime,
@@ -311,12 +372,16 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     Math.min(5, Math.floor(input.execution.executionDelayCandles ?? 0)),
   );
   const maintenanceMarginRate = 0.005; // 0.5% isolated futures maintenance margin
+  const cooldownBarsAfterSl = Math.max(0, Math.floor(input.execution.cooldownBarsAfterSl ?? 0));
+  let cooldownUntilIndex = -1;
   let liquidationsCount = 0;
 
   let pendingQueue: { intent: StrategyIntent; executeAtIndex: number }[] = [];
 
   for (let i = 0; i < candles.length; i++) {
     const candle = candles[i]!;
+    // Causal ATR strictly from closed prior candle (i - 1) so entry at candle[i].open has zero look-ahead
+    const causalAtr = atrSeries && i > 0 ? (atrSeries[i - 1] ?? null) : null;
 
     // 1. Execute intents scheduled for this candle open (strictly no look-ahead, with optional latency delay!)
     const ready = pendingQueue.filter((item) => item.executeAtIndex <= i);
@@ -338,14 +403,30 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
           closeOpenPosition(candle.time, candle.open, `Реверс в Long: ${pendingIntent.reason}`);
         }
         if (!posState.current) {
-          tryOpenPosition('LONG', candle.time, candle.open, pendingIntent.reason, currDdPct);
+          if (i < cooldownUntilIndex) {
+            riskRejections.push({
+              time: candle.time,
+              action: 'ENTER_LONG',
+              reason: `Cooldown после Stop Loss (${cooldownUntilIndex - i} свеч. осталось)`,
+            });
+          } else {
+            tryOpenPosition('LONG', candle.time, candle.open, pendingIntent.reason, currDdPct, causalAtr);
+          }
         }
       } else if (pendingIntent.action === 'ENTER_SHORT') {
         if (posState.current?.side === 'LONG') {
           closeOpenPosition(candle.time, candle.open, `Реверс в Short: ${pendingIntent.reason}`);
         }
         if (!posState.current) {
-          tryOpenPosition('SHORT', candle.time, candle.open, pendingIntent.reason, currDdPct);
+          if (i < cooldownUntilIndex) {
+            riskRejections.push({
+              time: candle.time,
+              action: 'ENTER_SHORT',
+              reason: `Cooldown после Stop Loss (${cooldownUntilIndex - i} свеч. осталось)`,
+            });
+          } else {
+            tryOpenPosition('SHORT', candle.time, candle.open, pendingIntent.reason, currDdPct, causalAtr);
+          }
         }
       } else if (pendingIntent.action === 'EXIT_LONG' && posState.current?.side === 'LONG') {
         closeOpenPosition(candle.time, candle.open, pendingIntent.reason);
@@ -431,6 +512,7 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
               : `Stop Loss LONG (${effectiveSl.toFixed(2)})`,
             'MARKET_TAKER',
           );
+          if (cooldownBarsAfterSl > 0) cooldownUntilIndex = i + cooldownBarsAfterSl + 1;
         } else if (p.takeProfitPrice !== null && candle.high >= p.takeProfitPrice) {
           closeOpenPosition(
             candle.time,
@@ -451,6 +533,7 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
               : `Stop Loss SHORT (${effectiveSl.toFixed(2)})`,
             'MARKET_TAKER',
           );
+          if (cooldownBarsAfterSl > 0) cooldownUntilIndex = i + cooldownBarsAfterSl + 1;
         } else if (p.takeProfitPrice !== null && candle.low <= p.takeProfitPrice) {
           closeOpenPosition(
             candle.time,

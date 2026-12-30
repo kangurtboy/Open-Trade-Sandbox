@@ -41,6 +41,10 @@ export interface BacktestExecutionConfig {
   takeProfitPct?: number; // Price move % from entry (e.g. 4 = +4% price move); 0/undefined = off
   trailingStopPct?: number; // Trailing stop distance % from peak price; 0/undefined = off
   trailingActivationPct?: number; // Profit % move from entry required before trailing stop arms; 0 = immediate/in-profit
+  riskPerTradePct?: number; // Risk-based position sizing (% of equity risked to SL); 0/undefined = fixed positionSizePct
+  atrSlMultiplier?: number; // Causal ATR(14) multiplier for dynamic Stop Loss; 0/undefined = fixed stopLossPct
+  atrTpMultiplier?: number; // Causal ATR(14) multiplier for dynamic Take Profit; 0/undefined = fixed takeProfitPct
+  cooldownBarsAfterSl?: number; // Number of bars to skip new entries after a Stop Loss exit
   excludeFormingCandle?: boolean; // When true, drops the final still-forming candle before strategy evaluation
   makerFeeBpsOverride?: number;
   takerFeeBpsOverride?: number;

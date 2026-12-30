@@ -111,4 +111,8 @@ export function registerPaperTradingRoutes(
     }
     return paperService.resetAccount(parsed.data?.initialCapital ?? 100);
   });
+
+  app.post('/api/v1/paper/reconcile', async () => {
+    return paperService.reconcileWithBacktest();
+  });
 }

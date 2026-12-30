@@ -174,6 +174,21 @@ export interface PaperTickResponse extends PaperStateResponse {
   priceLines: StrategyPriceLine[];
 }
 
+export interface PaperReconciliationResponse {
+  sessionId: string;
+  symbol: string;
+  timeframe: Timeframe;
+  fromTime: number | null;
+  toTime: number | null;
+  candlesCount: number;
+  paperTradesCount: number;
+  backtestTradesCount: number;
+  paperRealizedNetPnl: number;
+  backtestNetPnl: number;
+  pnlDriftUsdt: number;
+  note: string;
+}
+
 export interface PaperStartSessionRequest {
   strategyId: string;
   market: MarketId;

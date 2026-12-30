@@ -1,6 +1,7 @@
 import {
   TIMEFRAME_MS,
   type FundingRatePoint,
+  type PaperReconciliationResponse,
   type PaperStartSessionRequest,
   type PaperStateResponse,
   type PaperStopBehavior,
@@ -9,6 +10,7 @@ import {
 } from '@ots/shared';
 import { AppError } from '../../shared/errors.js';
 import { JsonFileStore } from '../../shared/stateStore.js';
+import { runBacktest } from '../backtesting/engine.js';
 import type { MarketDataService } from '../market-data/service.js';
 import type { StrategyRegistry } from '../strategy-catalog/registry.js';
 import { PaperTradingEngine, type PersistedPaperEngineState } from './engine.js';
@@ -307,5 +309,72 @@ export class PaperTradingService {
     } finally {
       this.isTicking = false;
     }
+  }
+
+  /**
+   * Reconciles live DEMO Paper Trading trades against a deterministic Backtest
+   * over the exact same strategy, parameters, and historical window.
+   */
+  public async reconcileWithBacktest(): Promise<PaperReconciliationResponse> {
+    const state = this.engine.getState();
+    const session = state.session;
+    if (!session) {
+      throw new AppError('BAD_REQUEST', 'Нет активной или завершённой DEMO-сессии для сверки');
+    }
+
+    const strategy = this.registry.get(session.strategyId);
+    const candlesRes = await this.marketDataService.getCandles({
+      market: session.market,
+      symbol: session.symbol,
+      timeframe: session.timeframe,
+      limit: PAPER_WARMUP_CANDLES,
+    });
+
+    const bt = runBacktest({
+      strategy,
+      params: session.params,
+      market: session.market,
+      symbol: session.symbol,
+      timeframe: session.timeframe,
+      candles: candlesRes.candles,
+      fundingHistory: [],
+      fundingSource: 'Сверка DEMO (без исторического фандинга)',
+      fees: session.exchangeSnapshot.fees,
+      symbolRules: {
+        tickSize: session.exchangeSnapshot.tickSize,
+        stepSize: session.exchangeSnapshot.stepSize,
+        minQty: session.exchangeSnapshot.minQty,
+        minNotional: session.exchangeSnapshot.minNotional,
+      },
+      execution: { ...session.execution, excludeFormingCandle: true },
+    });
+
+    const startedSec = Math.floor(Date.parse(session.startedAt) / 1000);
+    const btSessionTrades = bt.trades.filter((t) => t.entryTime >= startedSec - 60);
+    const backtestNetPnl = Number(
+      btSessionTrades.reduce((acc, t) => acc + t.netPnl, 0).toFixed(4),
+    );
+    const paperRealizedNetPnl = Number(
+      state.trades.reduce((acc, t) => acc + t.netPnl, 0).toFixed(4),
+    );
+    const pnlDriftUsdt = Number((paperRealizedNetPnl - backtestNetPnl).toFixed(4));
+
+    return {
+      sessionId: session.id,
+      symbol: session.symbol,
+      timeframe: session.timeframe,
+      fromTime: bt.snapshot.fromTime,
+      toTime: bt.snapshot.toTime,
+      candlesCount: bt.snapshot.candlesCount,
+      paperTradesCount: state.trades.length,
+      backtestTradesCount: btSessionTrades.length,
+      paperRealizedNetPnl,
+      backtestNetPnl,
+      pnlDriftUsdt,
+      note:
+        Math.abs(pnlDriftUsdt) < 0.01 && state.trades.length === btSessionTrades.length
+          ? 'Полное совпадение DEMO и теоретического бэктеста за период сессии.'
+          : 'Расхождение отражает разницу между входом по живой markPrice (DEMO) и ценой открытия следующей свечи (Backtest).',
+    };
   }
 }

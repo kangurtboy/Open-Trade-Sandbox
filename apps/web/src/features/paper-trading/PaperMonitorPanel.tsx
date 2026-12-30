@@ -1,6 +1,7 @@
-import type { PaperStateResponse } from '@ots/shared';
-import { ChevronDown, ChevronUp, Download, ShieldAlert, X } from 'lucide-react';
+import type { PaperReconciliationResponse, PaperStateResponse } from '@ots/shared';
+import { ChevronDown, ChevronUp, Download, GitCompareArrows, ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
+import { reconcilePaperApi } from '../../services/api/paperApi';
 import { exportTradesCsv } from '../../services/exportUtils';
 
 interface PaperMonitorPanelProps {
@@ -32,8 +33,22 @@ export function PaperMonitorPanel({
 }: PaperMonitorPanelProps) {
   const [tab, setTab] = useState<MonitorTab>('positions');
   const [collapsed, setCollapsed] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
+  const [reconcileResult, setReconcileResult] = useState<PaperReconciliationResponse | null>(null);
+  const [reconcileError, setReconcileError] = useState<string | null>(null);
   const { account, session, positions, orders, trades, ledger, riskRejections, assumptions } =
     paperState;
+
+  const handleReconcile = () => {
+    setReconciling(true);
+    setReconcileError(null);
+    void reconcilePaperApi()
+      .then(setReconcileResult)
+      .catch((err: unknown) =>
+        setReconcileError(err instanceof Error ? err.message : 'Ошибка сверки'),
+      )
+      .finally(() => setReconciling(false));
+  };
 
   return (
     <section
@@ -94,6 +109,19 @@ export function PaperMonitorPanel({
             </div>
           ) : null}
 
+          {session ? (
+            <button
+              type="button"
+              disabled={reconciling}
+              onClick={handleReconcile}
+              title="Сверить DEMO-сессию с детерминированным бэктестом"
+              className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-sky-600 disabled:opacity-50 dark:text-sky-300"
+            >
+              <GitCompareArrows className="h-3 w-3" />
+              <span className="hidden sm:inline">{reconciling ? 'Сверка...' : 'Сверить'}</span>
+            </button>
+          ) : null}
+
           {trades.length > 0 ? (
             <button
               type="button"
@@ -128,6 +156,44 @@ export function PaperMonitorPanel({
       {/* Body */}
       {!collapsed ? (
         <div className="max-h-48 overflow-auto p-2.5 text-xs">
+          {reconcileError ? (
+            <div className="mb-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-300">
+              {reconcileError}
+            </div>
+          ) : null}
+          {reconcileResult ? (
+            <div className="glass-control mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 font-mono text-[11px]">
+              <span>
+                Сверка DEMO vs Backtest: сд.{' '}
+                <strong>
+                  {reconcileResult.paperTradesCount} / {reconcileResult.backtestTradesCount}
+                </strong>{' '}
+                · PnL{' '}
+                <strong>
+                  ${reconcileResult.paperRealizedNetPnl.toFixed(2)} / $
+                  {reconcileResult.backtestNetPnl.toFixed(2)}
+                </strong>{' '}
+                · Drift:{' '}
+                <strong
+                  className={
+                    Math.abs(reconcileResult.pnlDriftUsdt) < 0.05
+                      ? 'text-emerald-500'
+                      : 'text-amber-500'
+                  }
+                >
+                  {reconcileResult.pnlDriftUsdt >= 0 ? '+' : ''}$
+                  {reconcileResult.pnlDriftUsdt.toFixed(2)}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setReconcileResult(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : null}
           {tab === 'positions' ? (
             positions.length === 0 ? (
               <div className="py-4 text-center text-slate-500 dark:text-slate-400">

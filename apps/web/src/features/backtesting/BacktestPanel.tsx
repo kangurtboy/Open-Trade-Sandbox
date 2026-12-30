@@ -330,6 +330,94 @@ export function BacktestPanel({
         ) : null}
 
         <div className="space-y-1">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Pro Риск · ATR(14) · Cooldown
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            <div className="space-y-0.5">
+              <label htmlFor="bt-risk-pct" className="text-[10px] text-slate-500" title="Риск % от депозита на 1 сделку до SL (0 = фиксированный %)">
+                Риск %
+              </label>
+              <input
+                id="bt-risk-pct"
+                type="number"
+                min={0}
+                max={25}
+                step={0.5}
+                value={config.riskPerTradePct ?? 0}
+                onChange={(e) =>
+                  onChangeConfig({
+                    ...config,
+                    riskPerTradePct: Math.max(0, Math.min(25, Number(e.target.value))),
+                  })
+                }
+                className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs text-slate-900 outline-none dark:text-white"
+              />
+            </div>
+            <div className="space-y-0.5">
+              <label htmlFor="bt-atr-sl" className="text-[10px] text-slate-500" title="Динамический Stop Loss = k × ATR(14) (0 = фикс. SL %)">
+                ATR SL
+              </label>
+              <input
+                id="bt-atr-sl"
+                type="number"
+                min={0}
+                max={20}
+                step={0.5}
+                value={config.atrSlMultiplier ?? 0}
+                onChange={(e) =>
+                  onChangeConfig({
+                    ...config,
+                    atrSlMultiplier: Math.max(0, Math.min(20, Number(e.target.value))),
+                  })
+                }
+                className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs text-slate-900 outline-none dark:text-white"
+              />
+            </div>
+            <div className="space-y-0.5">
+              <label htmlFor="bt-atr-tp" className="text-[10px] text-slate-500" title="Динамический Take Profit = k × ATR(14) (0 = фикс. TP %)">
+                ATR TP
+              </label>
+              <input
+                id="bt-atr-tp"
+                type="number"
+                min={0}
+                max={40}
+                step={0.5}
+                value={config.atrTpMultiplier ?? 0}
+                onChange={(e) =>
+                  onChangeConfig({
+                    ...config,
+                    atrTpMultiplier: Math.max(0, Math.min(40, Number(e.target.value))),
+                  })
+                }
+                className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs text-slate-900 outline-none dark:text-white"
+              />
+            </div>
+            <div className="space-y-0.5">
+              <label htmlFor="bt-cooldown" className="text-[10px] text-slate-500" title="Пауза в свечах после Stop Loss">
+                Cooldown
+              </label>
+              <input
+                id="bt-cooldown"
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={config.cooldownBarsAfterSl ?? 0}
+                onChange={(e) =>
+                  onChangeConfig({
+                    ...config,
+                    cooldownBarsAfterSl: Math.max(0, Math.min(100, Math.floor(Number(e.target.value)))),
+                  })
+                }
+                className="glass-control w-full rounded-lg px-2 py-1 font-mono text-xs text-slate-900 outline-none dark:text-white"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-1">
           <label
             htmlFor="bt-max-dd"
             className="text-[11px] font-medium text-slate-700 dark:text-slate-300"

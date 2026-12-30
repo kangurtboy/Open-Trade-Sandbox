@@ -66,5 +66,5 @@
 - [x] Проверить сквозной E2E-сценарий и скриншоты Desktop/Mobile Dark/Light через Playwright (`npm run qa:ui`).
 
 ### 8E — Квантовые инструменты и финальный аудит
-- [ ] Добавить `riskPerTradePct`, `ATR(14)` SL/TP, `ADX(14)` фильтр флэта, `cooldownBars` после SL и сверку `Paper vs Backtest`.
-- [ ] Провести нагрузочные замеры (10 / 100 / 500 экспериментов) и оформить финальный 5-сторонний аудит (§16).
+- [x] Добавить `riskPerTradePct`, `ATR(14)` SL/TP, `ADX(14)` фильтр флэта, `cooldownBars` после SL и сверку `Paper vs Backtest`.
+- [x] Провести нагрузочные замеры (10 / 100 / 500 экспериментов) и оформить финальный 5-сторонний аудит (`docs/FINAL_AUDIT_REPORT.md`).

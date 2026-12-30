@@ -16,9 +16,64 @@ interface EmaCrossoverParams {
   slowPeriod: number;
   direction: StrategyDirection;
   useTrendFilter: boolean;
+  minAdx: number;
 }
 
 const VALID_DIRECTIONS: readonly StrategyDirection[] = ['both', 'long-only', 'short-only'];
+
+/**
+ * Strictly causal Wilder ADX(14) for trend-strength / chop filtering.
+ */
+function computeCausalAdx(candles: readonly Candle[], period = 14): (number | null)[] {
+  const result: (number | null)[] = new Array(candles.length).fill(null);
+  if (candles.length < period * 2 + 1) return result;
+
+  const tr: number[] = new Array(candles.length).fill(0);
+  const plusDm: number[] = new Array(candles.length).fill(0);
+  const minusDm: number[] = new Array(candles.length).fill(0);
+
+  for (let i = 1; i < candles.length; i++) {
+    const c = candles[i]!;
+    const p = candles[i - 1]!;
+    tr[i] = Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close));
+    const up = c.high - p.high;
+    const down = p.low - c.low;
+    plusDm[i] = up > down && up > 0 ? up : 0;
+    minusDm[i] = down > up && down > 0 ? down : 0;
+  }
+
+  let sTr = 0;
+  let sPlus = 0;
+  let sMinus = 0;
+  for (let i = 1; i <= period; i++) {
+    sTr += tr[i]!;
+    sPlus += plusDm[i]!;
+    sMinus += minusDm[i]!;
+  }
+
+  const dxValues: number[] = [];
+  for (let i = period; i < candles.length; i++) {
+    if (i > period) {
+      sTr = sTr - sTr / period + tr[i]!;
+      sPlus = sPlus - sPlus / period + plusDm[i]!;
+      sMinus = sMinus - sMinus / period + minusDm[i]!;
+    }
+    const pDi = sTr > 0 ? (100 * sPlus) / sTr : 0;
+    const mDi = sTr > 0 ? (100 * sMinus) / sTr : 0;
+    const diSum = pDi + mDi;
+    const dx = diSum > 0 ? (100 * Math.abs(pDi - mDi)) / diSum : 0;
+    dxValues.push(dx);
+
+    if (dxValues.length === period) {
+      const adx0 = dxValues.reduce((a, b) => a + b, 0) / period;
+      result[i] = adx0;
+    } else if (dxValues.length > period) {
+      const prevAdx = result[i - 1] ?? dx;
+      result[i] = (prevAdx * (period - 1) + dx) / period;
+    }
+  }
+  return result;
+}
 
 /**
  * Strictly causal Exponential Moving Average (EMA).
@@ -106,6 +161,17 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
         type: 'boolean',
         defaultValue: false,
       },
+      {
+        key: 'minAdx',
+        label: 'Фильтр флэта ADX(14) (0 = выкл)',
+        description:
+          'Минимальное значение ADX(14) для открытия новой сделки (например, 20–25 отсекает боковик).',
+        type: 'number',
+        defaultValue: 0,
+        min: 0,
+        max: 50,
+        step: 1,
+      },
     ],
     presets: [
       {
@@ -136,6 +202,7 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
     const slowRaw = raw.slowPeriod ?? 21;
     const dirRaw = raw.direction ?? 'both';
     const useTrendFilter = Boolean(raw.useTrendFilter ?? false);
+    const minAdx = Number(raw.minAdx ?? 0);
 
     const fastPeriod = typeof fastRaw === 'number' ? fastRaw : Number(fastRaw);
     const slowPeriod = typeof slowRaw === 'number' ? slowRaw : Number(slowRaw);
@@ -169,6 +236,13 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
       });
     }
 
+    if (!Number.isFinite(minAdx) || minAdx < 0 || minAdx > 50) {
+      errors.push({
+        field: 'minAdx',
+        message: 'Порог ADX(14) должен быть от 0 до 50.',
+      });
+    }
+
     if (errors.length > 0) {
       return { valid: false, errors };
     }
@@ -181,6 +255,7 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
         slowPeriod,
         direction: direction as StrategyDirection,
         useTrendFilter,
+        minAdx,
       },
     };
   }
@@ -199,6 +274,7 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
       slowPeriod: Number(validation.normalizedParams.slowPeriod),
       direction: validation.normalizedParams.direction as StrategyDirection,
       useTrendFilter: Boolean(validation.normalizedParams.useTrendFilter),
+      minAdx: Number(validation.normalizedParams.minAdx ?? 0),
     };
 
     const candles = normalizeCandles(rawCandles);
@@ -209,6 +285,7 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
     const fastSeries = computeCausalEma(candles, params.fastPeriod);
     const slowSeries = computeCausalEma(candles, params.slowPeriod);
     const trendSeries = params.useTrendFilter ? computeCausalEma(candles, 200) : null;
+    const adxSeries = params.minAdx > 0 ? computeCausalAdx(candles, 14) : null;
 
     const fastPoints: StrategyOverlayPoint[] = [];
     const slowPoints: StrategyOverlayPoint[] = [];
@@ -238,8 +315,12 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
 
       const bullishCross = prevFast <= prevSlow && fastVal > slowVal;
       const bearishCross = prevFast >= prevSlow && fastVal < slowVal;
-      const allowLongTrend = !params.useTrendFilter || (trendVal !== null && candle.close > trendVal);
-      const allowShortTrend = !params.useTrendFilter || (trendVal !== null && candle.close < trendVal);
+      const adxVal = adxSeries ? (adxSeries[i] ?? null) : null;
+      const adxOk = params.minAdx <= 0 || (adxVal !== null && adxVal >= params.minAdx);
+      const allowLongTrend =
+        adxOk && (!params.useTrendFilter || (trendVal !== null && candle.close > trendVal));
+      const allowShortTrend =
+        adxOk && (!params.useTrendFilter || (trendVal !== null && candle.close < trendVal));
 
       if (bullishCross) {
         if ((params.direction === 'both' || params.direction === 'long-only') && allowLongTrend) {

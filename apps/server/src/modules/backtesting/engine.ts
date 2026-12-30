@@ -14,6 +14,7 @@ import {
   type RiskRejection,
   type StrategyIntent,
   type Timeframe,
+  type WalkForwardSummary,
 } from '@ots/shared';
 import type { StrategyImplementation } from '../strategy-catalog/types.js';
 
@@ -34,6 +35,7 @@ export interface RunBacktestInput {
     minNotional?: number;
   };
   execution: BacktestExecutionConfig;
+  skipWalkForward?: boolean;
 }
 
 interface OpenPosition {
@@ -637,6 +639,47 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     'Симуляция на исторических свечах не учитывает глубину стакана, очередь заявок, частичные исполнения и сетевую задержку реальной биржи.',
   ];
 
+  // Built-in Walk-Forward Validation (70% In-Sample / 30% Out-of-Sample) for overfitting detection
+  let walkForward: WalkForwardSummary | undefined;
+  if (!input.skipWalkForward && candles.length >= 100) {
+    const splitRatio = 0.7;
+    const splitIdx = Math.floor(candles.length * splitRatio);
+    const isCandles = candles.slice(0, splitIdx);
+    const oosCandles = candles.slice(splitIdx);
+    if (isCandles.length >= 40 && oosCandles.length >= 25) {
+      const isRun = runBacktest({ ...input, candles: isCandles, skipWalkForward: true });
+      const oosRun = runBacktest({ ...input, candles: oosCandles, skipWalkForward: true });
+      let verdict: WalkForwardSummary['verdict'] = 'OVERFIT_RISK';
+      if (metrics.totalTrades < 30 || oosRun.metrics.totalTrades < 5) {
+        verdict = 'INSUFFICIENT_DATA';
+      } else if (
+        oosRun.metrics.netPnlPct > 0 &&
+        (isRun.metrics.netPnlPct <= 0 || oosRun.metrics.netPnlPct >= isRun.metrics.netPnlPct * 0.35)
+      ) {
+        verdict = 'ROBUST';
+      }
+      walkForward = {
+        splitRatio,
+        inSampleCandles: isCandles.length,
+        outOfSampleCandles: oosCandles.length,
+        inSampleNetPnlPct: isRun.metrics.netPnlPct,
+        outOfSampleNetPnlPct: oosRun.metrics.netPnlPct,
+        inSampleTrades: isRun.metrics.totalTrades,
+        outOfSampleTrades: oosRun.metrics.totalTrades,
+        inSampleWinRatePct: isRun.metrics.winRatePct,
+        outOfSampleWinRatePct: oosRun.metrics.winRatePct,
+        inSampleProfitFactor: isRun.metrics.profitFactor,
+        outOfSampleProfitFactor: oosRun.metrics.profitFactor,
+        verdict,
+      };
+    }
+  }
+
+  const sampleSizeWarning =
+    metrics.totalTrades < 30
+      ? `Выборка слишком мала (${metrics.totalTrades} сделок < 30): статистическая погрешность высока. Увеличьте глубину истории до 2000–5000 свечей.`
+      : undefined;
+
   return {
     snapshot: {
       strategyId: input.strategy.meta.id,
@@ -673,5 +716,7 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     intents: strategyOutput.intents,
     overlays: strategyOutput.overlays,
     priceLines: strategyOutput.priceLines ?? [],
+    ...(walkForward ? { walkForward } : {}),
+    ...(sampleSizeWarning ? { sampleSizeWarning } : {}),
   };
 }

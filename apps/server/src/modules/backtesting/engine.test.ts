@@ -407,4 +407,45 @@ describe('Backtest Engine (strategy-logic-verification)', () => {
     expect(trailRes.trades[0]!.exitReason).toContain('Trailing Stop LONG');
     expect(trailRes.trades[0]!.exitPrice).toBeCloseTo(102.96, 2);
   });
+
+  it('computes 70/30 Walk-Forward IS/OOS validation and flags sampleSizeWarning when trades < 30', () => {
+    const candles: Candle[] = Array.from({ length: 160 }, (_, i) => {
+      const price = 100 + Math.sin(i * 0.35) * 8;
+      return {
+        time: 1700000000 + i * 3600,
+        open: price,
+        high: price * 1.01,
+        low: price * 0.99,
+        close: price,
+        volume: 100,
+      };
+    });
+
+    const res = runBacktest({
+      strategy: new EmaCrossoverStrategy(),
+      params: { fastPeriod: 5, slowPeriod: 12, direction: 'both' },
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 100,
+        positionSizePct: 50,
+        leverage: 2,
+        slippageBps: 2,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+      },
+    });
+
+    expect(res.walkForward).toBeDefined();
+    expect(res.walkForward!.splitRatio).toBe(0.7);
+    expect(res.walkForward!.inSampleCandles).toBe(112);
+    expect(res.walkForward!.outOfSampleCandles).toBe(48);
+    expect(res.sampleSizeWarning).toContain('Выборка слишком мала');
+  });
 });

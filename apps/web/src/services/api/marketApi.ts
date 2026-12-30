@@ -174,20 +174,29 @@ async function requestJson<T>(
 /**
  * Direct browser public CORS fetch (uses browser network stack / extensions & official Bybit mirror race).
  */
-async function fetchCandlesDirectBrowser(params: {
+async function fetchCandlesDirectBrowserPage(params: {
   market: MarketId;
   symbol: string;
   timeframe: Timeframe;
   limit: number;
+  endTimeMs?: number;
   signal?: AbortSignal;
-}): Promise<CandlesResponse> {
+}): Promise<Candle[]> {
   const sym = params.symbol.trim().toUpperCase();
+  const pageLimit = Math.min(1000, params.limit);
+
   if (params.market === 'binance-futures') {
-    const url = `https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(sym)}&interval=${params.timeframe}&limit=${params.limit}`;
+    const q = new URLSearchParams({
+      symbol: sym,
+      interval: params.timeframe,
+      limit: String(pageLimit),
+    });
+    if (params.endTimeMs !== undefined) q.set('endTime', String(params.endTimeMs));
+    const url = `https://fapi.binance.com/fapi/v1/klines?${q.toString()}`;
     const res = await fetchWithTimeout(url, 14_000, params.signal);
     if (!res.ok) throw new Error(`Direct Binance HTTP ${res.status}`);
     const rows = (await res.json()) as [number, string, string, string, string, string][];
-    const candles: Candle[] = normalizeCandles(
+    return normalizeCandles(
       rows.map((r) => ({
         time: Math.floor(Number(r[0]) / 1000),
         open: Number(r[1]),
@@ -197,15 +206,6 @@ async function fetchCandlesDirectBrowser(params: {
         volume: Number(r[5]),
       })),
     );
-    if (candles.length === 0) throw new Error('Empty Binance direct klines');
-    return {
-      market: params.market,
-      symbol: sym,
-      timeframe: params.timeframe,
-      candles,
-      fetchedAt: new Date().toISOString(),
-      source: 'Binance Direct Stream',
-    };
   }
 
   const interval = BYBIT_REST_INTERVAL[params.timeframe];
@@ -214,9 +214,16 @@ async function fetchCandlesDirectBrowser(params: {
   params.signal?.addEventListener('abort', onParentAbort, { once: true });
 
   try {
-    const winner = await Promise.any(
+    return await Promise.any(
       BYBIT_PUBLIC_BASES.map(async (base, idx) => {
-        const url = `${base}/v5/market/kline?category=linear&symbol=${encodeURIComponent(sym)}&interval=${interval}&limit=${params.limit}`;
+        const q = new URLSearchParams({
+          category: 'linear',
+          symbol: sym,
+          interval,
+          limit: String(pageLimit),
+        });
+        if (params.endTimeMs !== undefined) q.set('end', String(params.endTimeMs));
+        const url = `${base}/v5/market/kline?${q.toString()}`;
         const res = await fetchWithTimeout(url, 12_000, mirrorControllers[idx]!.signal);
         if (!res.ok) throw new Error(`Direct Bybit HTTP ${res.status}`);
         const json = (await res.json()) as {
@@ -236,25 +243,57 @@ async function fetchCandlesDirectBrowser(params: {
           })),
         );
         if (candles.length === 0) throw new Error('Empty Bybit direct klines');
-        // Cancel slower mirror immediately
         mirrorControllers.forEach((c, otherIdx) => {
           if (otherIdx !== idx) c.abort();
         });
         return candles;
       }),
     );
-
-    return {
-      market: params.market,
-      symbol: sym,
-      timeframe: params.timeframe,
-      candles: winner,
-      fetchedAt: new Date().toISOString(),
-      source: 'Bybit Direct Stream',
-    };
   } finally {
     params.signal?.removeEventListener('abort', onParentAbort);
   }
+}
+
+async function fetchCandlesDirectBrowser(params: {
+  market: MarketId;
+  symbol: string;
+  timeframe: Timeframe;
+  limit: number;
+  signal?: AbortSignal;
+}): Promise<CandlesResponse> {
+  const sym = params.symbol.trim().toUpperCase();
+  const collected = new Map<number, Candle>();
+  let cursorEndTimeMs: number | undefined;
+  const maxPages = Math.min(5, Math.ceil(params.limit / 1000));
+
+  for (let page = 0; page < maxPages && collected.size < params.limit; page++) {
+    const remaining = params.limit - collected.size;
+    const batch = await fetchCandlesDirectBrowserPage({
+      market: params.market,
+      symbol: sym,
+      timeframe: params.timeframe,
+      limit: Math.min(1000, remaining),
+      endTimeMs: cursorEndTimeMs,
+      signal: params.signal,
+    });
+    if (batch.length === 0) break;
+    const before = collected.size;
+    for (const c of batch) collected.set(c.time, c);
+    if (collected.size === before || batch.length < Math.min(remaining, 50)) break;
+    cursorEndTimeMs = batch[0]!.time * 1000 - 1;
+  }
+
+  const candles = normalizeCandles(Array.from(collected.values())).slice(-params.limit);
+  if (candles.length === 0) throw new Error('Empty direct klines');
+
+  return {
+    market: params.market,
+    symbol: sym,
+    timeframe: params.timeframe,
+    candles,
+    fetchedAt: new Date().toISOString(),
+    source: params.market === 'binance-futures' ? 'Binance Direct Stream' : 'Bybit Direct Stream',
+  };
 }
 
 async function fetchSymbolsDirectBrowser(

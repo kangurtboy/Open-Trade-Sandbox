@@ -242,6 +242,72 @@ export function BacktestReportPanel({
 
       {!collapsed ? (
         <div className={`${expanded ? 'max-h-[420px]' : 'max-h-64'} overflow-y-auto p-3`}>
+          {report.sampleSizeWarning ? (
+            <div className="mb-2.5 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>{report.sampleSizeWarning}</span>
+            </div>
+          ) : null}
+
+          {report.walkForward ? (
+            <div
+              data-testid="walk-forward-summary"
+              className="glass-control mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[11px]"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  Walk-Forward (70/30):
+                </span>
+                <span className="font-mono text-slate-600 dark:text-slate-300">
+                  Обучение (IS):{' '}
+                  <strong
+                    className={
+                      report.walkForward.inSampleNetPnlPct >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-500'
+                    }
+                  >
+                    {report.walkForward.inSampleNetPnlPct >= 0 ? '+' : ''}
+                    {report.walkForward.inSampleNetPnlPct.toFixed(1)}%
+                  </strong>{' '}
+                  ({report.walkForward.inSampleTrades} сд., WR{' '}
+                  {report.walkForward.inSampleWinRatePct.toFixed(0)}%)
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="font-mono text-slate-600 dark:text-slate-300">
+                  Слепая проверка (OOS):{' '}
+                  <strong
+                    className={
+                      report.walkForward.outOfSampleNetPnlPct >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-500'
+                    }
+                  >
+                    {report.walkForward.outOfSampleNetPnlPct >= 0 ? '+' : ''}
+                    {report.walkForward.outOfSampleNetPnlPct.toFixed(1)}%
+                  </strong>{' '}
+                  ({report.walkForward.outOfSampleTrades} сд., WR{' '}
+                  {report.walkForward.outOfSampleWinRatePct.toFixed(0)}%)
+                </span>
+              </div>
+              <span
+                className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                  report.walkForward.verdict === 'ROBUST'
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : report.walkForward.verdict === 'OVERFIT_RISK'
+                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                {report.walkForward.verdict === 'ROBUST'
+                  ? 'Устойчива (OOS OK)'
+                  : report.walkForward.verdict === 'OVERFIT_RISK'
+                    ? 'Риск переподгонки'
+                    : 'Мало данных (<30 сд.)'}
+              </span>
+            </div>
+          ) : null}
+
           {/* Metrics grid + Pro Quant metrics */}
           <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
             <div className="glass-control rounded-xl px-2.5 py-1.5">

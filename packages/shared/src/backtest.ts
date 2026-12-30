@@ -142,6 +142,21 @@ export interface BacktestSnapshot {
   runAt: string;
 }
 
+export interface WalkForwardSummary {
+  splitRatio: number; // e.g. 0.7 (70% In-Sample / 30% Out-of-Sample)
+  inSampleCandles: number;
+  outOfSampleCandles: number;
+  inSampleNetPnlPct: number;
+  outOfSampleNetPnlPct: number;
+  inSampleTrades: number;
+  outOfSampleTrades: number;
+  inSampleWinRatePct: number;
+  outOfSampleWinRatePct: number;
+  inSampleProfitFactor: number | null;
+  outOfSampleProfitFactor: number | null;
+  verdict: 'ROBUST' | 'OVERFIT_RISK' | 'INSUFFICIENT_DATA';
+}
+
 export interface BacktestResponse {
   snapshot: BacktestSnapshot;
   metrics: BacktestMetrics;
@@ -153,6 +168,8 @@ export interface BacktestResponse {
   intents: StrategyIntent[];
   overlays: StrategyOverlaySeries[];
   priceLines: StrategyPriceLine[];
+  walkForward?: WalkForwardSummary;
+  sampleSizeWarning?: string;
 }
 
 export interface BacktestCompareEntry {

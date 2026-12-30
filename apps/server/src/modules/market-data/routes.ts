@@ -32,7 +32,7 @@ const candlesQuerySchema = z.object({
     .max(30)
     .regex(/^[A-Za-z0-9_-]+$/, 'Invalid symbol format'),
   timeframe: z.string().default('1h'),
-  limit: z.coerce.number().int().min(1).max(1000).default(300),
+  limit: z.coerce.number().int().min(1).max(5000).default(300),
   startTime: z.coerce.number().int().positive().optional(),
   endTime: z.coerce.number().int().positive().optional(),
   cacheOnly: z
@@ -59,7 +59,7 @@ const ingestCandlesSchema = z.object({
     .max(30)
     .regex(/^[A-Za-z0-9_-]+$/),
   timeframe: timeframeSchema,
-  candles: z.array(candleItemSchema).min(1).max(1000),
+  candles: z.array(candleItemSchema).min(1).max(5000),
   source: z.string().trim().max(80).optional(),
 });
 

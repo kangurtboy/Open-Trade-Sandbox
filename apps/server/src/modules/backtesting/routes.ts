@@ -51,7 +51,7 @@ const backtestRequestSchema = z.object({
   market: z.enum(MARKET_IDS),
   symbol: symbolSchema,
   timeframe: z.enum(TIMEFRAMES),
-  limit: z.coerce.number().int().min(50).max(1000).default(300),
+  limit: z.coerce.number().int().min(50).max(5000).default(300),
   params: z.record(z.union([z.number(), z.string(), z.boolean()])).default({}),
   execution: executionSchema,
 });
@@ -60,7 +60,7 @@ const compareRequestSchema = z.object({
   market: z.enum(MARKET_IDS),
   symbol: symbolSchema,
   timeframe: z.enum(TIMEFRAMES),
-  limit: z.coerce.number().int().min(50).max(1000).default(300),
+  limit: z.coerce.number().int().min(50).max(5000).default(300),
   execution: executionSchema,
   strategies: z
     .array(
@@ -79,7 +79,7 @@ const sweepRequestSchema = z.object({
   market: z.enum(MARKET_IDS),
   symbol: symbolSchema,
   timeframe: z.enum(TIMEFRAMES),
-  limit: z.coerce.number().int().min(50).max(1000).default(300),
+  limit: z.coerce.number().int().min(50).max(5000).default(300),
   baseParams: z.record(z.union([z.number(), z.string(), z.boolean()])).default({}),
   paramKey: z.string().min(1),
   values: z.array(z.coerce.number().finite()).min(2).max(20),

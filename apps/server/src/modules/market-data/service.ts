@@ -35,8 +35,9 @@ interface CandleSeriesBuffer {
 }
 
 const CANDLES_FRESH_TTL_MS = 4_000;
-const MAX_BUFFER_CANDLES = 1_000;
+const MAX_BUFFER_CANDLES = 5_000;
 const MAX_PERSISTED_SERIES = 40;
+const EXCHANGE_PAGE_LIMIT = 1_000;
 
 export class MarketDataService {
   private readonly symbolsCache = new Map<MarketId, SymbolsCacheEntry>();
@@ -411,14 +412,47 @@ export class MarketDataService {
     const upstreamLimit = canDeltaFetch ? Math.min(params.limit, 10) : params.limit;
 
     const startedAt = Date.now();
-    const flight = provider
-      .fetchCandles({
-        symbol: normalizedSymbol,
-        timeframe: params.timeframe,
-        limit: upstreamLimit,
-        startTimeMs: params.startTimeMs,
-        endTimeMs: params.endTimeMs,
-      })
+    const fetchUpstreamCandles = async (): Promise<Candle[]> => {
+      if (hasCustomRange || upstreamLimit <= EXCHANGE_PAGE_LIMIT) {
+        return provider.fetchCandles({
+          symbol: normalizedSymbol,
+          timeframe: params.timeframe,
+          limit: upstreamLimit,
+          startTimeMs: params.startTimeMs,
+          endTimeMs: params.endTimeMs,
+        });
+      }
+
+      // Paginate backwards in chunks of 1000 up to 5000 candles for statistically valid backtests
+      const collected = new Map<number, Candle>();
+      let cursorEndTimeMs: number | undefined;
+      const maxPages = Math.min(5, Math.ceil(upstreamLimit / EXCHANGE_PAGE_LIMIT));
+
+      for (let page = 0; page < maxPages && collected.size < upstreamLimit; page++) {
+        const remaining = upstreamLimit - collected.size;
+        const pageLimit = Math.min(EXCHANGE_PAGE_LIMIT, remaining);
+        const batch = await provider.fetchCandles({
+          symbol: normalizedSymbol,
+          timeframe: params.timeframe,
+          limit: pageLimit,
+          endTimeMs: cursorEndTimeMs,
+        });
+        if (batch.length === 0) break;
+        const sizeBefore = collected.size;
+        for (const c of batch) {
+          collected.set(c.time, c);
+        }
+        if (collected.size === sizeBefore || batch.length < Math.min(pageLimit, 50)) {
+          break;
+        }
+        const earliestSec = batch[0]!.time;
+        cursorEndTimeMs = earliestSec * 1000 - 1;
+      }
+
+      return normalizeCandles(Array.from(collected.values())).slice(-upstreamLimit);
+    };
+
+    const flight = fetchUpstreamCandles()
       .then((candles): CandlesResponse => {
         const durationMs = Date.now() - startedAt;
         if (durationMs > 3000) {

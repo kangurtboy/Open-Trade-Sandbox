@@ -6,3 +6,4 @@ export * from './strategyLab.js';
 export * from './aiAssistant.js';
 export * from './exchangeAccount.js';
 export * from './runner.js';
+export * from './researchLab.js';

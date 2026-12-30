@@ -20,6 +20,8 @@ import { registerMarketDataRoutes } from '../modules/market-data/routes.js';
 import { MarketDataService } from '../modules/market-data/service.js';
 import { registerPaperTradingRoutes } from '../modules/paper-trading/routes.js';
 import { PaperTradingService } from '../modules/paper-trading/service.js';
+import { registerResearchLabRoutes } from '../modules/research-lab/routes.js';
+import { ResearchLabService } from '../modules/research-lab/service.js';
 import { StrategyRegistry } from '../modules/strategy-catalog/registry.js';
 import { registerStrategyRoutes } from '../modules/strategy-catalog/routes.js';
 import { registerStrategyLabRoutes } from '../modules/strategy-lab/routes.js';
@@ -105,6 +107,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     await paperTradingService.stopSession('CLOSE_POSITIONS');
   });
   const aiResearchProvider = createAiResearchProvider();
+  const researchLabService = new ResearchLabService(
+    strategyRegistry,
+    marketDataService,
+    resolvedDataDir,
+  );
 
   app.addHook('onClose', async () => {
     paperTradingService.dispose();
@@ -119,6 +126,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   registerAiAssistantRoutes(app, strategyRegistry, aiResearchProvider);
   registerSecurityRoutes(app, securityService);
   registerRunnerRoutes(app, runnerService);
+  registerResearchLabRoutes(app, researchLabService);
   registerDiagnosticsRoutes(app, diagLogger);
 
   return app;

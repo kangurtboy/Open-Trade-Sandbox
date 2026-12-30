@@ -96,6 +96,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     {
       liveTradingEnabled: options.liveTradingEnabled,
       dataDir: resolvedDataDir,
+      paperTradingService,
     },
   );
   paperTradingService.setKillSwitchCheck(() => securityService.isKillSwitchEngaged());

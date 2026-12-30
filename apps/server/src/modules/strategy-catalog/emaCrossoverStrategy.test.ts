@@ -108,4 +108,22 @@ describe('EmaCrossoverStrategy (strategy-logic-verification)', () => {
     const flatRes = strategy.evaluate(flat, { fastPeriod: 5, slowPeriod: 12, direction: 'both' });
     expect(flatRes.intents).toHaveLength(0);
   });
+
+  it('emits EXIT_LONG on bearish crossover above EMA(200) when useTrendFilter is true in both mode', () => {
+    // 220 bars trending up from 100 -> 200 so EMA(200) stays well below price (~150),
+    // followed by a short dip (200 -> 185) causing bearish EMA(3/8) cross while still above EMA(200)
+    const closes: number[] = [];
+    for (let i = 0; i < 205; i++) closes.push(100 + i * 0.5); // ends at 202
+    for (let i = 0; i < 5; i++) closes.push(204 + i * 2); // rally to 212 (bullish cross)
+    for (let i = 0; i < 10; i++) closes.push(210 - i * 2.5); // pullback to 187.5 (bearish cross, still >> EMA200 ~155)
+
+    const res = strategy.evaluate(makeCandles(closes), {
+      fastPeriod: 3,
+      slowPeriod: 8,
+      direction: 'both',
+      useTrendFilter: true,
+    });
+    expect(res.intents.some((i) => i.action === 'EXIT_LONG')).toBe(true);
+    expect(res.intents.some((i) => i.action === 'ENTER_SHORT')).toBe(false);
+  });
 });

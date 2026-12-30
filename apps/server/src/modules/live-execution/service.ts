@@ -11,6 +11,7 @@ import { JsonFileStore } from '../../shared/stateStore.js';
 import type { SecurityAndAccountsService } from '../exchange-accounts/service.js';
 import type { MarketDataService } from '../market-data/service.js';
 import { applySlippageToPrice, evaluateEntryRisk } from '../paper-trading/risk.js';
+import type { PaperTradingService } from '../paper-trading/service.js';
 import type { StrategyRegistry } from '../strategy-catalog/registry.js';
 
 interface ActiveJobRuntime {
@@ -35,6 +36,7 @@ interface PersistedRunnerState {
 export class AutonomousRunnerService {
   private readonly liveTradingEnabled: boolean;
   private readonly persistenceEnabled: boolean;
+  private readonly paperTradingService?: PaperTradingService;
   private readonly store: JsonFileStore<PersistedRunnerState>;
   private readonly runtimes = new Map<string, ActiveJobRuntime>();
   private readonly submittedClientOrderIds = new Set<string>();
@@ -46,8 +48,13 @@ export class AutonomousRunnerService {
     private readonly registry: StrategyRegistry,
     private readonly marketDataService: MarketDataService,
     private readonly securityService: SecurityAndAccountsService,
-    options: { liveTradingEnabled?: boolean; dataDir?: string | null } = {},
+    options: {
+      liveTradingEnabled?: boolean;
+      dataDir?: string | null;
+      paperTradingService?: PaperTradingService;
+    } = {},
   ) {
+    this.paperTradingService = options.paperTradingService;
     this.liveTradingEnabled =
       options.liveTradingEnabled ?? process.env.OTS_ENABLE_LIVE_TRADING === 'true';
     this.persistenceEnabled = Boolean(options.dataDir);
@@ -252,6 +259,15 @@ export class AutonomousRunnerService {
         const out = strategy.evaluate(closed, rt.req.params);
         if (rt.lastCandleTime !== null) {
           const fresh = out.intents.filter((i) => i.candleTime > (rt.lastCandleTime ?? 0));
+          const paperAccount =
+            rt.meta.mode === 'DEMO' && this.paperTradingService
+              ? this.paperTradingService.getState().account
+              : null;
+          const liveAvailableCash = paperAccount
+            ? paperAccount.availableBalance
+            : rt.req.execution.initialCapital;
+          const liveDrawdownPct = paperAccount ? paperAccount.drawdownPct : 0;
+
           for (const intent of fresh) {
             const side =
               intent.action === 'ENTER_LONG' || intent.action === 'EXIT_SHORT' ? 'BUY' : 'SELL';
@@ -261,10 +277,11 @@ export class AutonomousRunnerService {
               rt.req.execution.slippageBps,
               specs.tickSize,
             );
+            const isEntry = intent.action === 'ENTER_LONG' || intent.action === 'ENTER_SHORT';
             const risk = evaluateEntryRisk({
               execution: rt.req.execution,
-              availableCash: rt.req.execution.initialCapital,
-              currentDrawdownPct: 0,
+              availableCash: liveAvailableCash,
+              currentDrawdownPct: liveDrawdownPct,
               fillPrice: fillPreview,
               symbolRules: {
                 tickSize: specs.tickSize,
@@ -273,16 +290,25 @@ export class AutonomousRunnerService {
                 minNotional: specs.minNotional,
               },
             });
-            if (!risk.allowed) continue;
+            if (isEntry && !risk.allowed) {
+              this.securityService.recordAudit({
+                category: 'PAPER_SESSION',
+                action: 'RUNNER_RISK_REJECTED',
+                actor: 'system',
+                severity: 'warning',
+                details: `Автономный раннер ${id}: сигнал ${intent.action} отклонён Risk Manager (${risk.reason}).`,
+              });
+              continue;
+            }
 
             const rec = this.recordIdempotentDispatch({
               jobId: id,
               mode: rt.meta.mode,
               symbol: rt.meta.symbol,
               side,
-              quantity: risk.quantity,
+              quantity: risk.allowed ? risk.quantity : 0,
               candleTime: intent.candleTime,
-              note: `Сигнал ${intent.action} (${risk.quantity} @ ~${fillPreview}): ${intent.reason}`,
+              note: `Сигнал ${intent.action} (${risk.allowed ? risk.quantity : 0} @ ~${fillPreview}): ${intent.reason}`,
             });
             if (rec.status === 'SIMULATED' || rec.status === 'SUBMITTED') {
               rt.meta.ordersSubmitted += 1;

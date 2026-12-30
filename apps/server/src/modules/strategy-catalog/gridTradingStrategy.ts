@@ -203,61 +203,99 @@ export class GridTradingStrategy implements StrategyImplementation {
 
       if (crossedDownIdx !== -1 && crossedDownIdx !== lastLevelIndex) {
         const lvl = levels[crossedDownIdx]!;
-        if (direction === 'both' || direction === 'long-only') {
-          lastLevelIndex = crossedDownIdx;
-          intents.push({
-            id: `${this.meta.id}:${candle.time}:ENTER_LONG:${crossedDownIdx}`,
-            strategyId: this.meta.id,
-            strategyVersion: this.meta.version,
-            candleTime: candle.time,
-            price: candle.close,
-            action: 'ENTER_LONG',
-            side: 'LONG',
-            reason: `Сетка G${crossedDownIdx + 1} (${lvl.toFixed(2)}): покупка на снижении`,
-            metadata: { gridLevel: crossedDownIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
-          });
-        } else if (direction === 'short-only') {
-          lastLevelIndex = crossedDownIdx;
-          intents.push({
-            id: `${this.meta.id}:${candle.time}:EXIT_SHORT:${crossedDownIdx}`,
-            strategyId: this.meta.id,
-            strategyVersion: this.meta.version,
-            candleTime: candle.time,
-            price: candle.close,
-            action: 'EXIT_SHORT',
-            side: 'SHORT',
-            reason: `Сетка G${crossedDownIdx + 1} (${lvl.toFixed(2)}): фиксация Short`,
-            metadata: { gridLevel: crossedDownIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
-          });
+        const isLowerZone = lvl <= anchor;
+        lastLevelIndex = crossedDownIdx;
+
+        if (isLowerZone) {
+          // Lower half of grid: buy dips into Long (never short at the bottom of the grid!)
+          if (direction === 'both' || direction === 'long-only') {
+            intents.push({
+              id: `${this.meta.id}:${candle.time}:ENTER_LONG:${crossedDownIdx}`,
+              strategyId: this.meta.id,
+              strategyVersion: this.meta.version,
+              candleTime: candle.time,
+              price: candle.close,
+              action: 'ENTER_LONG',
+              side: 'LONG',
+              reason: `Сетка G${crossedDownIdx + 1} (${lvl.toFixed(2)}): покупка на снижении в нижней зоне`,
+              metadata: { gridLevel: crossedDownIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
+            });
+          } else if (direction === 'short-only') {
+            intents.push({
+              id: `${this.meta.id}:${candle.time}:EXIT_SHORT:${crossedDownIdx}`,
+              strategyId: this.meta.id,
+              strategyVersion: this.meta.version,
+              candleTime: candle.time,
+              price: candle.close,
+              action: 'EXIT_SHORT',
+              side: 'SHORT',
+              reason: `Сетка G${crossedDownIdx + 1} (${lvl.toFixed(2)}): фиксация Short в нижней зоне`,
+              metadata: { gridLevel: crossedDownIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
+            });
+          }
+        } else {
+          // Upper half of grid: downward pullback takes profit on Short without chasing Long at the top!
+          if (direction === 'both' || direction === 'short-only') {
+            intents.push({
+              id: `${this.meta.id}:${candle.time}:EXIT_SHORT:${crossedDownIdx}`,
+              strategyId: this.meta.id,
+              strategyVersion: this.meta.version,
+              candleTime: candle.time,
+              price: candle.close,
+              action: 'EXIT_SHORT',
+              side: 'SHORT',
+              reason: `Сетка G${crossedDownIdx + 1} (${lvl.toFixed(2)}): фиксация Short на откате`,
+              metadata: { gridLevel: crossedDownIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
+            });
+          }
         }
       } else if (crossedUpIdx !== -1 && crossedUpIdx !== lastLevelIndex) {
         const lvl = levels[crossedUpIdx]!;
-        if (direction === 'both' || direction === 'short-only') {
-          lastLevelIndex = crossedUpIdx;
-          intents.push({
-            id: `${this.meta.id}:${candle.time}:ENTER_SHORT:${crossedUpIdx}`,
-            strategyId: this.meta.id,
-            strategyVersion: this.meta.version,
-            candleTime: candle.time,
-            price: candle.close,
-            action: 'ENTER_SHORT',
-            side: 'SHORT',
-            reason: `Сетка G${crossedUpIdx + 1} (${lvl.toFixed(2)}): продажа на росте`,
-            metadata: { gridLevel: crossedUpIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
-          });
-        } else if (direction === 'long-only') {
-          lastLevelIndex = crossedUpIdx;
-          intents.push({
-            id: `${this.meta.id}:${candle.time}:EXIT_LONG:${crossedUpIdx}`,
-            strategyId: this.meta.id,
-            strategyVersion: this.meta.version,
-            candleTime: candle.time,
-            price: candle.close,
-            action: 'EXIT_LONG',
-            side: 'LONG',
-            reason: `Сетка G${crossedUpIdx + 1} (${lvl.toFixed(2)}): фиксация Long`,
-            metadata: { gridLevel: crossedUpIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
-          });
+        const isUpperZone = lvl >= anchor;
+        lastLevelIndex = crossedUpIdx;
+
+        if (isUpperZone) {
+          // Upper half of grid: sell rallies into Short (or take profit on Long in long-only mode)
+          if (direction === 'both' || direction === 'short-only') {
+            intents.push({
+              id: `${this.meta.id}:${candle.time}:ENTER_SHORT:${crossedUpIdx}`,
+              strategyId: this.meta.id,
+              strategyVersion: this.meta.version,
+              candleTime: candle.time,
+              price: candle.close,
+              action: 'ENTER_SHORT',
+              side: 'SHORT',
+              reason: `Сетка G${crossedUpIdx + 1} (${lvl.toFixed(2)}): продажа на росте в верхней зоне`,
+              metadata: { gridLevel: crossedUpIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
+            });
+          } else if (direction === 'long-only') {
+            intents.push({
+              id: `${this.meta.id}:${candle.time}:EXIT_LONG:${crossedUpIdx}`,
+              strategyId: this.meta.id,
+              strategyVersion: this.meta.version,
+              candleTime: candle.time,
+              price: candle.close,
+              action: 'EXIT_LONG',
+              side: 'LONG',
+              reason: `Сетка G${crossedUpIdx + 1} (${lvl.toFixed(2)}): фиксация Long в верхней зоне`,
+              metadata: { gridLevel: crossedUpIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
+            });
+          }
+        } else {
+          // Lower half of grid: upward bounce takes profit on Long instead of opening a suicidal Short at the bottom!
+          if (direction === 'both' || direction === 'long-only') {
+            intents.push({
+              id: `${this.meta.id}:${candle.time}:EXIT_LONG:${crossedUpIdx}`,
+              strategyId: this.meta.id,
+              strategyVersion: this.meta.version,
+              candleTime: candle.time,
+              price: candle.close,
+              action: 'EXIT_LONG',
+              side: 'LONG',
+              reason: `Сетка G${crossedUpIdx + 1} (${lvl.toFixed(2)}): фиксация Long на отскоке`,
+              metadata: { gridLevel: crossedUpIdx + 1, levelPrice: Number(lvl.toFixed(6)) },
+            });
+          }
         }
       }
     }

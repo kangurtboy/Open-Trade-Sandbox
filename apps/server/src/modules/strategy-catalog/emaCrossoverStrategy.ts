@@ -259,7 +259,8 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
               slowEma: Number(slowVal.toFixed(6)),
             },
           });
-        } else if (params.direction === 'short-only') {
+        } else if (params.direction === 'short-only' || params.direction === 'both') {
+          // Even when EMA(200) trend filter blocks counter-trend ENTER_LONG, an open SHORT must still exit cleanly!
           intents.push({
             id: `${this.meta.id}:${candle.time}:EXIT_SHORT`,
             strategyId: this.meta.id,
@@ -293,7 +294,8 @@ export class EmaCrossoverStrategy implements StrategyImplementation {
               slowEma: Number(slowVal.toFixed(6)),
             },
           });
-        } else if (params.direction === 'long-only') {
+        } else if (params.direction === 'long-only' || params.direction === 'both') {
+          // Even when EMA(200) trend filter blocks counter-trend ENTER_SHORT, an open LONG must still exit cleanly!
           intents.push({
             id: `${this.meta.id}:${candle.time}:EXIT_LONG`,
             strategyId: this.meta.id,

@@ -2,6 +2,7 @@ import type { MarketId, Timeframe } from '@ots/shared';
 import {
   Bell,
   ChevronDown,
+  FlaskConical,
   Maximize,
   Minimize,
   PanelRight,
@@ -31,6 +32,8 @@ interface TerminalHeaderProps {
   paperEquity?: number | null;
   activeAlertsCount?: number;
   killSwitchEngaged?: boolean;
+  appMode?: 'terminal' | 'research-lab';
+  onChangeAppMode?: (mode: 'terminal' | 'research-lab') => void;
   onOpenMarketSelector: () => void;
   onToggleFavorite: () => void;
   onChangeTimeframe: (tf: Timeframe) => void;
@@ -61,6 +64,8 @@ export function TerminalHeader({
   paperEquity,
   activeAlertsCount = 0,
   killSwitchEngaged = false,
+  appMode = 'terminal',
+  onChangeAppMode,
   onOpenMarketSelector,
   onToggleFavorite,
   onChangeTimeframe,
@@ -85,6 +90,37 @@ export function TerminalHeader({
             SANDBOX
           </span>
         </div>
+
+        {/* Top-level Workspace Mode Switcher: Terminal | Research Lab */}
+        {onChangeAppMode ? (
+          <div className="glass-control inline-flex items-center rounded-xl p-0.5 text-[11px]">
+            <button
+              type="button"
+              data-testid="mode-terminal-btn"
+              onClick={() => onChangeAppMode('terminal')}
+              className={`rounded-lg px-2.5 py-1 font-semibold transition-all ${
+                appMode === 'terminal'
+                  ? 'glass-active-pill'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              Терминал
+            </button>
+            <button
+              type="button"
+              data-testid="mode-research-lab-btn"
+              onClick={() => onChangeAppMode('research-lab')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold transition-all ${
+                appMode === 'research-lab'
+                  ? 'glass-active-pill'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+              }`}
+            >
+              <FlaskConical className="h-3 w-3" />
+              <span>Research Lab</span>
+            </button>
+          </div>
+        ) : null}
 
         {/* Market + Symbol picker button */}
         <button

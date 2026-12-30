@@ -27,7 +27,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchMarketSpecs, runBacktestApi } from '../../services/api/backtestApi';
 import { subscribeLiveKlines } from '../../services/api/liveStream';
 import {
@@ -139,7 +139,14 @@ function getSystemTheme(): ResolvedTheme {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+const ResearchLabWorkspace = lazy(() =>
+  import('../research-lab/ResearchLabWorkspace').then((m) => ({
+    default: m.ResearchLabWorkspace,
+  })),
+);
+
 export function TerminalPage() {
+  const [appMode, setAppMode] = useState<'terminal' | 'research-lab'>('terminal');
   const [prefs, setPrefs] = useState<TerminalPreferences>(() => loadPreferences());
   const [initialSessionUi] = useState(() => loadActiveSessionUi());
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
@@ -1168,6 +1175,8 @@ export function TerminalPage() {
         paperEquity={paperState?.account?.equity ?? null}
         activeAlertsCount={priceAlerts.filter((a) => !a.triggered).length}
         killSwitchEngaged={killSwitchEngaged}
+        appMode={appMode}
+        onChangeAppMode={setAppMode}
         onOpenMarketSelector={() => {
           setSelectorMarket(prefs.market);
           setIsMarketSelectorOpen(true);
@@ -1221,7 +1230,22 @@ export function TerminalPage() {
         </div>
       ) : null}
 
-      <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden">
+      {appMode === 'research-lab' ? (
+        <Suspense
+          fallback={
+            <div className="glass-panel flex flex-1 items-center justify-center rounded-2xl border text-xs text-slate-500">
+              Загрузка AI Strategy Research Lab...
+            </div>
+          }
+        >
+          <ResearchLabWorkspace
+            strategies={strategies}
+            defaultMarket={prefs.market}
+            defaultSymbol={prefs.symbol}
+          />
+        </Suspense>
+      ) : (
+        <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden">
         <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden">
           <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
             <main className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border">
@@ -1580,7 +1604,8 @@ export function TerminalPage() {
             </div>
           </aside>
         ) : null}
-      </div>
+        </div>
+      )}
 
       {/* Mobile Bottom Navigation Bar (< lg) */}
       <nav

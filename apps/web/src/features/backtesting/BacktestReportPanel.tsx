@@ -335,21 +335,17 @@ export function BacktestReportPanel({
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
-              <div className="text-[10px] text-slate-500">Sharpe / Exp.</div>
+              <div className="text-[10px] text-slate-500">Sharpe / Sortino</div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                {metrics.sharpeRatio !== null ? metrics.sharpeRatio.toFixed(2) : '—'} / $
-                {metrics.expectancy.toFixed(2)}
+                {metrics.sharpeRatio !== null ? metrics.sharpeRatio.toFixed(2) : '—'} /{' '}
+                {metrics.sortinoRatio !== null ? metrics.sortinoRatio.toFixed(2) : '—'}
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
-              <div className="text-[10px] text-slate-500">Buy &amp; Hold</div>
-              <div
-                className={`font-mono text-xs font-semibold ${
-                  metrics.buyAndHoldReturnPct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
-                }`}
-              >
-                {metrics.buyAndHoldReturnPct >= 0 ? '+' : ''}
-                {metrics.buyAndHoldReturnPct.toFixed(1)}%
+              <div className="text-[10px] text-slate-500">Recovery / Exp.</div>
+              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
+                {metrics.recoveryFactor === null ? '∞' : metrics.recoveryFactor.toFixed(2)} / $
+                {metrics.expectancy.toFixed(2)}
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
@@ -360,7 +356,7 @@ export function BacktestReportPanel({
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
-              <div className="text-[10px] text-slate-500">Серия уб. / Ликв.</div>
+              <div className="text-[10px] text-slate-500">Серия W/L · Ликв.</div>
               <div
                 className={`font-mono text-xs font-semibold ${
                   metrics.liquidationsCount > 0
@@ -368,7 +364,8 @@ export function BacktestReportPanel({
                     : 'text-slate-900 dark:text-white'
                 }`}
               >
-                {metrics.maxConsecutiveLosses} / {metrics.liquidationsCount}
+                {metrics.maxConsecutiveWins}/{metrics.maxConsecutiveLosses} ·{' '}
+                {metrics.liquidationsCount}
               </div>
             </div>
           </div>

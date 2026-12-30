@@ -126,4 +126,28 @@ describe('EmaCrossoverStrategy (strategy-logic-verification)', () => {
     expect(res.intents.some((i) => i.action === 'EXIT_LONG')).toBe(true);
     expect(res.intents.some((i) => i.action === 'ENTER_SHORT')).toBe(false);
   });
+
+  it('matches independently hand-calculated EMA values and never emits duplicate signals on consecutive trend bars', () => {
+    // Independent reference for EMA(3), k = 2/(3+1) = 0.5 on closes [10, 12, 14, 16, 14, 18]:
+    // idx 2: SMA(10,12,14) = 12.0
+    // idx 3: 16*0.5 + 12*0.5 = 14.0
+    // idx 4: 14*0.5 + 14*0.5 = 14.0
+    // idx 5: 18*0.5 + 14*0.5 = 16.0
+    const closes = [10, 12, 14, 16, 14, 18, 22, 26, 30, 34];
+    const res = strategy.evaluate(makeCandles(closes), {
+      fastPeriod: 3,
+      slowPeriod: 5,
+      direction: 'both',
+    });
+    const fastOverlay = res.overlays.find((o) => o.id === 'ema-fast');
+    expect(fastOverlay).toBeDefined();
+    expect(fastOverlay!.points[0]!.value).toBeCloseTo(12.0, 6);
+    expect(fastOverlay!.points[1]!.value).toBeCloseTo(14.0, 6);
+    expect(fastOverlay!.points[2]!.value).toBeCloseTo(14.0, 6);
+    expect(fastOverlay!.points[3]!.value).toBeCloseTo(16.0, 6);
+
+    // Monotonic rally after crossover must NOT emit repeated ENTER_LONG on every bar
+    const longSignals = res.intents.filter((i) => i.action === 'ENTER_LONG');
+    expect(longSignals.length).toBeLessThanOrEqual(1);
+  });
 });

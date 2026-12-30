@@ -107,12 +107,28 @@ export function isValidTimeframe(value: string): value is Timeframe {
   return (TIMEFRAMES as readonly string[]).includes(value);
 }
 
+export interface CandleSanitizationStats {
+  rawCount: number;
+  validCount: number;
+  droppedCount: number;
+  duplicateCount: number;
+  clampedCount: number;
+  zeroVolumeCount: number;
+}
+
 /**
- * Validates, deduplicates (latest entry wins), and sorts candles ascending by open time.
- * Drops malformed entries (NaN, non-finite, negative volume, invalid OHLC bounds).
+ * Validates, deduplicates (latest entry wins), and sorts candles ascending by open time,
+ * returning both the clean candles and sanitization diagnostics.
  */
-export function normalizeCandles(raw: readonly Candle[]): Candle[] {
+export function normalizeCandlesWithStats(raw: readonly Candle[]): {
+  candles: Candle[];
+  stats: CandleSanitizationStats;
+} {
   const byTime = new Map<number, Candle>();
+  let droppedCount = 0;
+  let duplicateCount = 0;
+  let clampedCount = 0;
+  let zeroVolumeCount = 0;
 
   for (const c of raw) {
     if (
@@ -129,12 +145,22 @@ export function normalizeCandles(raw: readonly Candle[]): Candle[] {
       c.close <= 0 ||
       c.volume < 0
     ) {
+      droppedCount += 1;
       continue;
     }
 
     const high = Math.max(c.high, c.open, c.close, c.low);
     const low = Math.min(c.low, c.open, c.close, c.high);
+    if (high !== c.high || low !== c.low) {
+      clampedCount += 1;
+    }
+    if (c.volume === 0) {
+      zeroVolumeCount += 1;
+    }
     const time = Math.floor(c.time);
+    if (byTime.has(time)) {
+      duplicateCount += 1;
+    }
 
     byTime.set(time, {
       time,
@@ -146,7 +172,26 @@ export function normalizeCandles(raw: readonly Candle[]): Candle[] {
     });
   }
 
-  return Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+  const candles = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+  return {
+    candles,
+    stats: {
+      rawCount: raw.length,
+      validCount: candles.length,
+      droppedCount,
+      duplicateCount,
+      clampedCount,
+      zeroVolumeCount,
+    },
+  };
+}
+
+/**
+ * Validates, deduplicates (latest entry wins), and sorts candles ascending by open time.
+ * Drops malformed entries (NaN, non-finite, negative volume, invalid OHLC bounds).
+ */
+export function normalizeCandles(raw: readonly Candle[]): Candle[] {
+  return normalizeCandlesWithStats(raw).candles;
 }
 
 /**

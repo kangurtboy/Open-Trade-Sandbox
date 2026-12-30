@@ -1,4 +1,4 @@
-import type { MarketId, Timeframe } from './market.js';
+import type { CandleSanitizationStats, MarketId, Timeframe } from './market.js';
 import type { StrategyIntent, StrategyOverlaySeries, StrategyPriceLine } from './strategy.js';
 
 export interface FundingRatePoint {
@@ -41,6 +41,7 @@ export interface BacktestExecutionConfig {
   takeProfitPct?: number; // Price move % from entry (e.g. 4 = +4% price move); 0/undefined = off
   trailingStopPct?: number; // Trailing stop distance % from peak price; 0/undefined = off
   trailingActivationPct?: number; // Profit % move from entry required before trailing stop arms; 0 = immediate/in-profit
+  excludeFormingCandle?: boolean; // When true, drops the final still-forming candle before strategy evaluation
   makerFeeBpsOverride?: number;
   takerFeeBpsOverride?: number;
   useExchangeFunding: boolean;
@@ -97,22 +98,28 @@ export interface BacktestMetrics {
   initialCapital: number;
   finalEquity: number;
   grossPnl: number;
+  grossProfit: number; // Sum of netPnl for winning trades (> 0)
+  grossLoss: number; // Positive magnitude of netPnl for losing trades (< 0)
   netPnl: number;
   netPnlPct: number;
   totalFees: number;
   totalFunding: number;
   maxDrawdown: number;
   maxDrawdownPct: number;
+  recoveryFactor: number | null; // netPnl / maxDrawdown
   totalTrades: number;
   winningTrades: number;
   losingTrades: number;
+  breakEvenTrades: number;
   winRatePct: number;
   profitFactor: number | null;
   expectancy: number;
   avgWin: number;
   avgLoss: number;
+  maxConsecutiveWins: number;
   maxConsecutiveLosses: number;
   sharpeRatio: number | null;
+  sortinoRatio: number | null;
   liquidationsCount: number;
   buyAndHoldReturnPct: number;
 }
@@ -170,6 +177,7 @@ export interface BacktestResponse {
   priceLines: StrategyPriceLine[];
   walkForward?: WalkForwardSummary;
   sampleSizeWarning?: string;
+  dataQuality?: CandleSanitizationStats;
 }
 
 export interface BacktestCompareEntry {

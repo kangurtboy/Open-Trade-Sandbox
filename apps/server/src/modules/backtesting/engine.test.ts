@@ -263,7 +263,9 @@ describe('Backtest Engine (strategy-logic-verification)', () => {
     expect(res.trades[0]!.exitPrice).toBe(120);
     expect(res.metrics.expectancy).toBeGreaterThan(0);
     expect(res.metrics.avgWin).toBeGreaterThan(0);
-    expect(res.metrics.sharpeRatio).not.toBeNull();
+    // Per TRADING_METRICS.md, Sharpe & Sortino require >= 5 trades to prevent small-sample distortion
+    expect(res.metrics.sharpeRatio).toBeNull();
+    expect(res.metrics.sortinoRatio).toBeNull();
   });
 
   it('enforces conservative SL-over-TP intrabar priority and Trailing Stop in backtesting', () => {
@@ -447,5 +449,114 @@ describe('Backtest Engine (strategy-logic-verification)', () => {
     expect(res.walkForward!.inSampleCandles).toBe(112);
     expect(res.walkForward!.outOfSampleCandles).toBe(48);
     expect(res.sampleSizeWarning).toContain('Выборка слишком мала');
+  });
+
+  it('verifies TRADING_METRICS.md reference formulas, accounting invariant, break-even, zero-capital, and excludeFormingCandle', () => {
+    // 1. Multi-trade run verifying GrossProfit, GrossLoss, RecoveryFactor, Sortino, MaxConsecutiveWins, accounting invariant
+    const oscCandles: Candle[] = Array.from({ length: 120 }, (_, i) => {
+      const price = 100 + Math.sin(i * 0.5) * 10;
+      return {
+        time: 1700000000 + i * 3600,
+        open: price,
+        high: price * 1.01,
+        low: price * 0.99,
+        close: price,
+        volume: 100,
+      };
+    });
+    const multiRes = runBacktest({
+      strategy: new EmaCrossoverStrategy(),
+      params: { fastPeriod: 3, slowPeriod: 7, direction: 'both' },
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles: oscCandles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 100,
+        positionSizePct: 50,
+        leverage: 2,
+        slippageBps: 0,
+        excludeFormingCandle: true,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 80 },
+      },
+    });
+    // excludeFormingCandle stripped the last candle (120 -> 119)
+    expect(multiRes.snapshot.candlesCount).toBe(119);
+    expect(multiRes.metrics.totalTrades).toBeGreaterThanOrEqual(5);
+    expect(multiRes.metrics.sharpeRatio).not.toBeNull();
+    expect(multiRes.metrics.sortinoRatio).not.toBeNull();
+    expect(multiRes.metrics.grossProfit).toBeGreaterThanOrEqual(0);
+    expect(multiRes.metrics.grossLoss).toBeGreaterThanOrEqual(0);
+    expect(multiRes.metrics.maxConsecutiveWins).toBeGreaterThanOrEqual(0);
+    // Strict accounting invariant: finalEquity === initialCapital + grossPnl - totalFees - totalFunding
+    expect(multiRes.metrics.finalEquity).toBeCloseTo(
+      100 + multiRes.metrics.grossPnl - multiRes.metrics.totalFees - multiRes.metrics.totalFunding,
+      2,
+    );
+
+    // 2. Break-even trade (0 fees, 0 slippage, entry === exit === 100)
+    const flatCandles: Candle[] = [
+      { time: 1700000000, open: 100, high: 100, low: 100, close: 100, volume: 10 },
+      { time: 1700003600, open: 100, high: 100, low: 100, close: 100, volume: 10 },
+      { time: 1700007200, open: 100, high: 100, low: 100, close: 100, volume: 10 },
+      { time: 1700010800, open: 100, high: 100, low: 100, close: 100, volume: 10 },
+    ];
+    const beRes = runBacktest({
+      strategy: createDeterministicOneShotStrategy(0, 2),
+      params: {},
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles: flatCandles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: { makerFeeBps: 0, takerFeeBps: 0, source: 'Zero test', isPublicBaseTier: false },
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 100,
+        positionSizePct: 50,
+        leverage: 2,
+        slippageBps: 0,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+      },
+    });
+    expect(beRes.metrics.totalTrades).toBe(1);
+    expect(beRes.metrics.breakEvenTrades).toBe(1);
+    expect(beRes.metrics.winningTrades).toBe(0);
+    expect(beRes.metrics.losingTrades).toBe(0);
+    expect(beRes.metrics.profitFactor).toBe(0);
+    expect(beRes.metrics.recoveryFactor).toBe(0);
+
+    // 3. Zero initial capital edge case (no NaN, no trades)
+    const zeroCapRes = runBacktest({
+      strategy: createDeterministicOneShotStrategy(0, 2),
+      params: {},
+      market: 'binance-futures',
+      symbol: 'TESTUSDT',
+      timeframe: '1h',
+      candles: flatCandles,
+      fundingHistory: [],
+      fundingSource: 'None',
+      fees: baseFees,
+      symbolRules: { tickSize: 0.01, stepSize: 0.1, minQty: 0.1, minNotional: 5 },
+      execution: {
+        initialCapital: 0,
+        positionSizePct: 50,
+        leverage: 2,
+        slippageBps: 0,
+        useExchangeFunding: false,
+        riskLimits: { maxLeverage: 10, maxPositionSizePct: 100, maxDrawdownPct: 50 },
+      },
+    });
+    expect(zeroCapRes.metrics.totalTrades).toBe(0);
+    expect(zeroCapRes.metrics.finalEquity).toBe(0);
+    expect(zeroCapRes.metrics.netPnlPct).toBe(0);
+    expect(Number.isNaN(zeroCapRes.metrics.expectancy)).toBe(false);
   });
 });

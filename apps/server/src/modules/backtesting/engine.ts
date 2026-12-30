@@ -1,6 +1,6 @@
 import {
   TIMEFRAME_MS,
-  normalizeCandles,
+  normalizeCandlesWithStats,
   type BacktestExecutionConfig,
   type BacktestMetrics,
   type BacktestResponse,
@@ -82,7 +82,11 @@ function detectDataGaps(candles: readonly Candle[], timeframe: Timeframe): DataG
 }
 
 export function runBacktest(input: RunBacktestInput): BacktestResponse {
-  const candles = normalizeCandles(input.candles);
+  const { candles: normalizedAll, stats: dataQuality } = normalizeCandlesWithStats(input.candles);
+  const candles =
+    input.execution.excludeFormingCandle && normalizedAll.length >= 2
+      ? normalizedAll.slice(0, -1)
+      : normalizedAll;
   const dataGaps = detectDataGaps(candles, input.timeframe);
   const strategyOutput = input.strategy.evaluate(candles, input.params);
 
@@ -539,16 +543,19 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
       : 0;
   const grossPnl = Number(trades.reduce((acc, t) => acc + t.grossPnl, 0).toFixed(4));
   const winningTrades = trades.filter((t) => t.netPnl > 0);
-  const losingTrades = trades.filter((t) => t.netPnl <= 0);
+  const losingTrades = trades.filter((t) => t.netPnl < 0);
+  const breakEvenTrades = trades.length - winningTrades.length - losingTrades.length;
   const winRatePct =
     trades.length > 0 ? Number(((winningTrades.length / trades.length) * 100).toFixed(2)) : 0;
 
-  const grossWins = winningTrades.reduce((acc, t) => acc + t.netPnl, 0);
-  const grossLosses = Math.abs(losingTrades.reduce((acc, t) => acc + t.netPnl, 0));
+  const grossProfit = Number(winningTrades.reduce((acc, t) => acc + t.netPnl, 0).toFixed(4));
+  const grossLoss = Number(
+    Math.abs(losingTrades.reduce((acc, t) => acc + t.netPnl, 0)).toFixed(4),
+  );
   const profitFactor =
-    grossLosses > 0
-      ? Number((grossWins / grossLosses).toFixed(2))
-      : grossWins > 0
+    grossLoss > 0
+      ? Number((grossProfit / grossLoss).toFixed(2))
+      : grossProfit > 0
         ? null
         : 0;
 
@@ -557,26 +564,45 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
       ? Number((trades.reduce((acc, t) => acc + t.netPnl, 0) / trades.length).toFixed(4))
       : 0;
   const avgWin =
-    winningTrades.length > 0 ? Number((grossWins / winningTrades.length).toFixed(4)) : 0;
+    winningTrades.length > 0 ? Number((grossProfit / winningTrades.length).toFixed(4)) : 0;
   const avgLoss =
-    losingTrades.length > 0 ? Number((-grossLosses / losingTrades.length).toFixed(4)) : 0;
+    losingTrades.length > 0 ? Number((-grossLoss / losingTrades.length).toFixed(4)) : 0;
 
+  const recoveryFactor =
+    maxDrawdown > 1e-10
+      ? Number((netPnl / maxDrawdown).toFixed(2))
+      : netPnl > 0
+        ? null
+        : 0;
+
+  let maxConsecutiveWins = 0;
+  let currentWinStreak = 0;
   let maxConsecutiveLosses = 0;
   let currentLossStreak = 0;
   for (const t of trades) {
-    if (t.netPnl <= 0) {
+    if (t.netPnl > 0) {
+      currentWinStreak += 1;
+      currentLossStreak = 0;
+      if (currentWinStreak > maxConsecutiveWins) {
+        maxConsecutiveWins = currentWinStreak;
+      }
+    } else if (t.netPnl < 0) {
       currentLossStreak += 1;
+      currentWinStreak = 0;
       if (currentLossStreak > maxConsecutiveLosses) {
         maxConsecutiveLosses = currentLossStreak;
       }
     } else {
+      currentWinStreak = 0;
       currentLossStreak = 0;
     }
   }
 
-  // Per-bar Sharpe ratio annualized to 365 days based on timeframe
+  // Per-bar Sharpe & Sortino ratios annualized to 365 days (crypto 24/7, Rf = 0).
+  // Guarded by trades.length >= 5 per TRADING_METRICS.md to avoid misleading ratios on tiny samples.
   let sharpeRatio: number | null = null;
-  if (equityCurve.length >= 3) {
+  let sortinoRatio: number | null = null;
+  if (equityCurve.length >= 3 && trades.length >= 5) {
     const returns: number[] = [];
     for (let i = 1; i < equityCurve.length; i++) {
       const prev = equityCurve[i - 1]!.equity;
@@ -588,9 +614,18 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
       const variance =
         returns.reduce((acc, r) => acc + (r - mean) * (r - mean), 0) / returns.length;
       const std = Math.sqrt(variance);
+      const barsPerYear = (365 * 24 * 3600 * 1000) / TIMEFRAME_MS[input.timeframe];
       if (std > 1e-10) {
-        const barsPerYear = (365 * 24 * 3600 * 1000) / TIMEFRAME_MS[input.timeframe];
         sharpeRatio = Number(((mean / std) * Math.sqrt(barsPerYear)).toFixed(2));
+      }
+      const downsideVariance =
+        returns.reduce((acc, r) => {
+          const d = Math.min(0, r);
+          return acc + d * d;
+        }, 0) / returns.length;
+      const downsideStd = Math.sqrt(downsideVariance);
+      if (downsideStd > 1e-10) {
+        sortinoRatio = Number(((mean / downsideStd) * Math.sqrt(barsPerYear)).toFixed(2));
       }
     }
   }
@@ -608,22 +643,28 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     initialCapital: input.execution.initialCapital,
     finalEquity,
     grossPnl,
+    grossProfit,
+    grossLoss,
     netPnl,
     netPnlPct,
     totalFees: Number(totalFees.toFixed(4)),
     totalFunding: Number(totalFunding.toFixed(4)),
     maxDrawdown: Number(maxDrawdown.toFixed(4)),
     maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
+    recoveryFactor,
     totalTrades: trades.length,
     winningTrades: winningTrades.length,
     losingTrades: losingTrades.length,
+    breakEvenTrades,
     winRatePct,
     profitFactor,
     expectancy,
     avgWin,
     avgLoss,
+    maxConsecutiveWins,
     maxConsecutiveLosses,
     sharpeRatio,
+    sortinoRatio,
     liquidationsCount,
     buyAndHoldReturnPct,
   };
@@ -632,8 +673,11 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     executionDelayCandles > 0
       ? `Стресс-режим задержки: исполнение сигналов с задержкой +${executionDelayCandles} свеч(и) после закрытия сигнальной свечи.`
       : 'Исполнение сигналов строго по открытию следующей свечи (next-candle-open) — исключён look-ahead bias.',
-    `Проверка внутрисвечной ликвидации: изолированная маржа (MMR ${(maintenanceMarginRate * 100).toFixed(1)}%), ликвидаций за период: ${liquidationsCount}.`,
-    `Комиссии: Taker ${(effectiveTakerFeeBps / 100).toFixed(3)}% / Maker ${(effectiveMakerFeeBps / 100).toFixed(3)}% (${feeScheduleUsed.source}).`,
+    ...(input.execution.excludeFormingCandle
+      ? ['Последняя незакрытая (формирующаяся) свеча исключена из расчёта стратегии.']
+      : []),
+    `Аппроксимация внутрисвечной ликвидации: упрощённая изолированная маржа (единый MMR ${(maintenanceMarginRate * 100).toFixed(1)}%, без ступенчатых биржевых брекетов MMR и страхового фонда); ликвидаций за период: ${liquidationsCount}.`,
+    `Комиссии: Taker ${(effectiveTakerFeeBps / 100).toFixed(3)}% (рынок/SL) / Maker ${(effectiveMakerFeeBps / 100).toFixed(3)}% (лимитный TP) (${feeScheduleUsed.source}).`,
     `Фандинг: ${input.fundingSource} (применено событий: ${fundingEventsUsed}).`,
     `Проскальзывание: ${(input.execution.slippageBps / 100).toFixed(3)}% в неблагоприятную сторону с округлением по tickSize (${input.symbolRules.tickSize}) и stepSize (${input.symbolRules.stepSize}).`,
     'Симуляция на исторических свечах не учитывает глубину стакана, очередь заявок, частичные исполнения и сетевую задержку реальной биржи.',
@@ -718,5 +762,6 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
     priceLines: strategyOutput.priceLines ?? [],
     ...(walkForward ? { walkForward } : {}),
     ...(sampleSizeWarning ? { sampleSizeWarning } : {}),
+    dataQuality,
   };
 }

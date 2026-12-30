@@ -3,6 +3,7 @@ import {
   isValidMarketId,
   isValidTimeframe,
   normalizeCandles,
+  normalizeCandlesWithStats,
   precisionFromStep,
   type Candle,
 } from './market.js';
@@ -56,5 +57,23 @@ describe('shared market helpers', () => {
     expect(precisionFromStep(0.1)).toBe(1);
     expect(precisionFromStep(0.01)).toBe(2);
     expect(precisionFromStep(0.0005)).toBe(4);
+  });
+
+  it('reports exact sanitization statistics for dropped, duplicated, clamped, and zero-volume candles', () => {
+    const { candles, stats } = normalizeCandlesWithStats([
+      { time: 1700000060, open: 100, high: 98, low: 105, close: 102, volume: 0 }, // clamped + zeroVolume
+      { time: 1700000060, open: 100, high: 105, low: 98, close: 103, volume: 10 }, // duplicate
+      { time: 1700000120, open: -1, high: 105, low: 98, close: 103, volume: 10 }, // dropped
+      { time: 1700000180, open: 103, high: 106, low: 102, close: 105, volume: 20 }, // clean
+    ]);
+    expect(candles).toHaveLength(2);
+    expect(stats).toEqual({
+      rawCount: 4,
+      validCount: 2,
+      droppedCount: 1,
+      duplicateCount: 1,
+      clampedCount: 1,
+      zeroVolumeCount: 1,
+    });
   });
 });

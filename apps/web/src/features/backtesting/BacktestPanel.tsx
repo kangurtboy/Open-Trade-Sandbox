@@ -2,9 +2,13 @@ import type {
   BacktestExecutionConfig,
   MarketSpecsResponse,
   StrategyDefinitionMeta,
+  SymbolInfo,
 } from '@ots/shared';
-import { BarChart3, FlaskConical, Play } from 'lucide-react';
+import { BarChart3, Check, FlaskConical, Play, Search, Shuffle } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { GlassSelect } from '../../components/GlassSelect';
+
+export type BacktestCoinMode = 'single' | 'selected' | 'random';
 
 interface BacktestPanelProps {
   strategy: StrategyDefinitionMeta | null;
@@ -16,11 +20,15 @@ interface BacktestPanelProps {
   marketSpecs: MarketSpecsResponse | null;
   specsLoading: boolean;
   isRunning: boolean;
+  isBatchRunning?: boolean;
   error: string | null;
   hasValidationErrors: boolean;
+  availableSymbols?: SymbolInfo[];
+  watchlistSymbols?: string[];
   onChangeLimit: (limit: number) => void;
   onChangeConfig: (next: BacktestExecutionConfig) => void;
   onRun: () => void;
+  onRunBatch?: (mode: 'selected' | 'random', symbols: string[], randomCount: number) => void;
   onOpenCompare: () => void;
 }
 
@@ -34,19 +42,111 @@ export function BacktestPanel({
   marketSpecs,
   specsLoading,
   isRunning,
+  isBatchRunning = false,
   error,
   hasValidationErrors,
+  availableSymbols = [],
+  watchlistSymbols = [],
   onChangeLimit,
   onChangeConfig,
   onRun,
+  onRunBatch,
   onOpenCompare,
 }: BacktestPanelProps) {
+  const [coinMode, setCoinMode] = useState<BacktestCoinMode>('single');
+  const [selectedCoins, setSelectedCoins] = useState<string[]>([symbol]);
+  const [coinSearch, setCoinSearch] = useState('');
+  const [randomCount, setRandomCount] = useState<number>(10);
+
+  const TOP_LIQUID_ORDER = useMemo(
+    () => [
+      'BTCUSDT',
+      'ETHUSDT',
+      'SOLUSDT',
+      'BNBUSDT',
+      'XRPUSDT',
+      'DOGEUSDT',
+      'ADAUSDT',
+      'AVAXUSDT',
+      'LINKUSDT',
+      'DOTUSDT',
+      'SUIUSDT',
+      'LTCUSDT',
+      'UNIUSDT',
+      'APTUSDT',
+      'ARBUSDT',
+      'OPUSDT',
+      'NEARUSDT',
+      'ATOMUSDT',
+      'FILUSDT',
+      'TRXUSDT',
+    ],
+    [],
+  );
+
+  const usdtSymbols = useMemo(() => {
+    const active = availableSymbols
+      .filter((s) => s.status === 'TRADING' && s.quoteAsset === 'USDT')
+      .map((s) => s.symbol);
+    if (active.length === 0) {
+      return Array.from(new Set([symbol, ...TOP_LIQUID_ORDER]));
+    }
+    const activeSet = new Set(active);
+    const prioritized = TOP_LIQUID_ORDER.filter((s) => activeSet.has(s));
+    const rest = active.filter((s) => !prioritized.includes(s));
+    return [...prioritized, ...rest];
+  }, [availableSymbols, symbol, TOP_LIQUID_ORDER]);
+
+  const filteredSymbols = useMemo(() => {
+    const q = coinSearch.trim().toUpperCase();
+    if (!q) return usdtSymbols.slice(0, 80);
+    return usdtSymbols.filter((s) => s.includes(q)).slice(0, 80);
+  }, [usdtSymbols, coinSearch]);
+
+  const toggleCoin = (sym: string) => {
+    setSelectedCoins((prev) => {
+      if (prev.includes(sym)) return prev.filter((s) => s !== sym);
+      if (prev.length >= 100) return prev;
+      return [...prev, sym];
+    });
+  };
+
+  const applyTopPreset = (count: number) => {
+    setSelectedCoins(usdtSymbols.slice(0, Math.min(100, count)));
+  };
+
+  const applyWatchlistPreset = () => {
+    const wl = watchlistSymbols.filter((s) => s.endsWith('USDT')).slice(0, 100);
+    if (wl.length > 0) setSelectedCoins(wl);
+  };
+
   const takerPct = marketSpecs ? (marketSpecs.fees.takerFeeBps / 100).toFixed(3) : '—';
   const makerPct = marketSpecs ? (marketSpecs.fees.makerFeeBps / 100).toFixed(3) : '—';
   const fundingPct =
     marketSpecs?.latestFundingRate !== null && marketSpecs?.latestFundingRate !== undefined
       ? `${(marketSpecs.latestFundingRate.rate * 100).toFixed(4)}%`
       : '—';
+
+  const busy = isRunning || isBatchRunning;
+  const canStart =
+    Boolean(strategy) &&
+    !busy &&
+    !hasValidationErrors &&
+    (coinMode !== 'selected' || selectedCoins.length > 0);
+
+  const handlePrimaryRun = () => {
+    if (coinMode === 'single') {
+      onRun();
+      return;
+    }
+    if (onRunBatch) {
+      onRunBatch(
+        coinMode,
+        selectedCoins,
+        Math.max(2, Math.min(100, Math.floor(randomCount || 10))),
+      );
+    }
+  };
 
   return (
     <div className="flex flex-1 flex-col overflow-y-auto p-2.5 text-xs">
@@ -59,8 +159,189 @@ export function BacktestPanel({
           <span className="font-mono text-[10px] text-slate-500">{timeframe}</span>
         </div>
         <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-          {symbol} · {marketLabel}
+          {coinMode === 'single'
+            ? `${symbol} · ${marketLabel}`
+            : coinMode === 'selected'
+              ? `Выбрано монет: ${selectedCoins.length} / 100 · ${marketLabel}`
+              : `Случайные монеты: ${randomCount} шт. · ${marketLabel}`}
         </div>
+      </div>
+
+      {/* Coin Mode Switcher: Single | Selected | Random (up to 100) */}
+      <div className="mt-2.5">
+        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          Охват монет
+        </div>
+        <div
+          className="glass-control grid grid-cols-3 rounded-xl p-0.5 text-[11px]"
+          role="tablist"
+          aria-label="Режим выбора монет для бэктеста"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={coinMode === 'single'}
+            data-testid="bt-mode-single"
+            onClick={() => setCoinMode('single')}
+            className={`rounded-lg px-1.5 py-1 font-medium transition-all ${
+              coinMode === 'single'
+                ? 'glass-active-pill'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+            }`}
+          >
+            Текущая
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={coinMode === 'selected'}
+            data-testid="bt-mode-selected"
+            onClick={() => setCoinMode('selected')}
+            className={`rounded-lg px-1.5 py-1 font-medium transition-all ${
+              coinMode === 'selected'
+                ? 'glass-active-pill'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+            }`}
+          >
+            Выбрать
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={coinMode === 'random'}
+            data-testid="bt-mode-random"
+            onClick={() => setCoinMode('random')}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 font-medium transition-all ${
+              coinMode === 'random'
+                ? 'glass-active-pill'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+            }`}
+          >
+            <Shuffle className="h-3 w-3 shrink-0" />
+            <span>Случайные</span>
+          </button>
+        </div>
+
+        {/* Selected Coins Picker */}
+        {coinMode === 'selected' ? (
+          <div className="mt-2 space-y-2 rounded-xl border border-slate-900/10 bg-white/35 p-2 dark:border-white/10 dark:bg-white/[0.03]">
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => applyTopPreset(10)}
+                className="glass-control rounded-lg px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:text-slate-200"
+              >
+                Топ-10
+              </button>
+              <button
+                type="button"
+                onClick={() => applyTopPreset(20)}
+                className="glass-control rounded-lg px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:text-slate-200"
+              >
+                Топ-20
+              </button>
+              {watchlistSymbols.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={applyWatchlistPreset}
+                  className="glass-control rounded-lg px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+                >
+                  Избранные ({watchlistSymbols.length})
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setSelectedCoins([])}
+                className="ml-auto text-[10px] text-rose-500 hover:underline"
+              >
+                Сброс
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={coinSearch}
+                onChange={(e) => setCoinSearch(e.target.value)}
+                placeholder="Поиск монеты (BTC, ETH, SOL…)"
+                className="glass-control w-full rounded-lg py-1 pl-6 pr-2 text-[11px] text-slate-900 outline-none dark:text-white"
+              />
+            </div>
+
+            <div className="max-h-32 overflow-y-auto pr-0.5">
+              <div className="grid grid-cols-2 gap-1">
+                {filteredSymbols.map((sym) => {
+                  const checked = selectedCoins.includes(sym);
+                  return (
+                    <button
+                      key={sym}
+                      type="button"
+                      onClick={() => toggleCoin(sym)}
+                      className={`flex items-center justify-between rounded-lg border px-2 py-1 font-mono text-[10px] transition-colors ${
+                        checked
+                          ? 'border-sky-500/50 bg-sky-500/15 font-semibold text-sky-700 dark:text-sky-200'
+                          : 'border-slate-900/10 bg-white/40 text-slate-700 hover:bg-white/70 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="truncate">{sym.replace(/USDT$/, '')}</span>
+                      {checked ? <Check className="h-3 w-3 shrink-0" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+              Выбрано: <span className="font-mono font-semibold">{selectedCoins.length}</span> (макс. 100)
+            </div>
+          </div>
+        ) : null}
+
+        {/* Random Coins Count Picker */}
+        {coinMode === 'random' ? (
+          <div className="mt-2 space-y-2 rounded-xl border border-slate-900/10 bg-white/35 p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                Количество монет (2–100)
+              </span>
+              <span className="font-mono text-[10px] text-slate-500">
+                Пул: {usdtSymbols.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {[10, 25, 50, 100].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  data-testid={`bt-random-preset-${preset}`}
+                  onClick={() => setRandomCount(preset)}
+                  className={`rounded-lg py-1 font-mono text-[11px] font-semibold transition-all ${
+                    randomCount === preset
+                      ? 'glass-active-pill'
+                      : 'glass-control text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+            <input
+              type="number"
+              min={2}
+              max={100}
+              step={1}
+              data-testid="bt-random-count-input"
+              value={randomCount}
+              onChange={(e) =>
+                setRandomCount(Math.max(2, Math.min(100, Math.floor(Number(e.target.value) || 2))))
+              }
+              className="glass-control w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none dark:text-white"
+            />
+            <div className="text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+              Система случайно выберет {randomCount} активных USDT-фьючерсов с {marketLabel} и прогонит стратегию с одинаковыми настройками.
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Live exchange fee & funding card */}
@@ -467,20 +748,26 @@ export function BacktestPanel({
 
       <button
         type="button"
-        onClick={onRun}
-        disabled={!strategy || isRunning || hasValidationErrors}
+        onClick={handlePrimaryRun}
+        disabled={!canStart}
         data-testid="run-backtest-btn"
         className="glass-active-pill mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold disabled:opacity-40"
       >
-        {isRunning ? (
+        {busy ? (
           <>
             <FlaskConical className="h-4 w-4 animate-pulse" />
-            <span>Выполняется бэктест…</span>
+            <span>{isBatchRunning ? 'Идёт мульти-тест…' : 'Выполняется бэктест…'}</span>
           </>
         ) : (
           <>
             <Play className="h-3.5 w-3.5" />
-            <span>Запустить бэктест</span>
+            <span>
+              {coinMode === 'single'
+                ? `Запустить тест (${symbol})`
+                : coinMode === 'selected'
+                  ? `Тестировать ${selectedCoins.length} монет`
+                  : `Тестировать ${randomCount} случ. монет`}
+            </span>
           </>
         )}
       </button>

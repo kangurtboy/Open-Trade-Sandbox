@@ -2,6 +2,7 @@ import {
   TIMEFRAME_MS,
   type BacktestExecutionConfig,
   type BacktestResponse,
+  type BatchBacktestJobState,
   type Candle,
   type MarketId,
   type MarketInfo,
@@ -27,8 +28,14 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchMarketSpecs, runBacktestApi } from '../../services/api/backtestApi';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  cancelBatchBacktestApi,
+  fetchBatchBacktestApi,
+  fetchMarketSpecs,
+  runBacktestApi,
+  startBatchBacktestApi,
+} from '../../services/api/backtestApi';
 import { subscribeLiveKlines } from '../../services/api/liveStream';
 import {
   ensureBackendCandlesWarmed,
@@ -77,6 +84,7 @@ import { AlertsModal } from '../alerts/AlertsModal';
 import { BacktestCompareModal } from '../backtesting/BacktestCompareModal';
 import { BacktestPanel } from '../backtesting/BacktestPanel';
 import { BacktestReportPanel } from '../backtesting/BacktestReportPanel';
+import { BatchBacktestReportPanel } from '../backtesting/BatchBacktestReportPanel';
 import { PaperMonitorPanel } from '../paper-trading/PaperMonitorPanel';
 import { PaperTradingPanel } from '../paper-trading/PaperTradingPanel';
 import { SecurityConnectionsModal } from '../security/SecurityConnectionsModal';
@@ -139,14 +147,7 @@ function getSystemTheme(): ResolvedTheme {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-const ResearchLabWorkspace = lazy(() =>
-  import('../research-lab/ResearchLabWorkspace').then((m) => ({
-    default: m.ResearchLabWorkspace,
-  })),
-);
-
 export function TerminalPage() {
-  const [appMode, setAppMode] = useState<'terminal' | 'research-lab'>('terminal');
   const [prefs, setPrefs] = useState<TerminalPreferences>(() => loadPreferences());
   const [initialSessionUi] = useState(() => loadActiveSessionUi());
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
@@ -233,6 +234,8 @@ export function TerminalPage() {
   );
   const [isBacktestRunning, setIsBacktestRunning] = useState(false);
   const [backtestError, setBacktestError] = useState<string | null>(null);
+  const [batchJob, setBatchJob] = useState<BatchBacktestJobState | null>(null);
+  const [isBatchStarting, setIsBatchStarting] = useState(false);
 
   // Paper Trading DEMO state (persisted both on server disk & client UI)
   const [paperState, setPaperState] = useState<PaperStateResponse | null>(null);
@@ -244,7 +247,7 @@ export function TerminalPage() {
   const [showPaperMonitor, setShowPaperMonitor] = useState<boolean>(
     () => initialSessionUi?.showPaperMonitor ?? false,
   );
-  const [bottomDrawerTab, setBottomDrawerTab] = useState<'backtest' | 'paper'>('backtest');
+  const [bottomDrawerTab, setBottomDrawerTab] = useState<'backtest' | 'batch' | 'paper'>('backtest');
 
   // Advanced Terminal state (Phase 5): indicators, split-chart workspace, alerts, compare/sweep modal
   const [workspace, setWorkspace] = useState<WorkspaceLayout>(() => loadWorkspaceLayout());
@@ -879,6 +882,85 @@ export function TerminalPage() {
     backtestConfig,
   ]);
 
+  const handleRunBatchBacktest = useCallback(
+    (mode: 'selected' | 'random', symbols: string[], randomCount: number) => {
+      if (!selectedStrategyId || strategyValidationErrors.length > 0) return;
+      setIsBatchStarting(true);
+      setBacktestError(null);
+      void startBatchBacktestApi({
+        mode,
+        strategyId: selectedStrategyId,
+        market: prefs.market,
+        timeframe: prefs.timeframe,
+        limit: backtestLimit,
+        params: strategyParams,
+        execution: backtestConfig,
+        symbols: mode === 'selected' ? symbols : undefined,
+        randomCount: mode === 'random' ? randomCount : undefined,
+      })
+        .then((job) => {
+          setBatchJob(job);
+          setBottomDrawerTab('batch');
+        })
+        .catch((err: unknown) => {
+          setBacktestError(err instanceof Error ? err.message : 'Ошибка запуска мульти-теста');
+        })
+        .finally(() => setIsBatchStarting(false));
+    },
+    [
+      selectedStrategyId,
+      strategyValidationErrors.length,
+      prefs.market,
+      prefs.timeframe,
+      backtestLimit,
+      strategyParams,
+      backtestConfig,
+    ],
+  );
+
+  const handleCancelBatchBacktest = useCallback(() => {
+    if (!batchJob) return;
+    void cancelBatchBacktestApi(batchJob.id)
+      .then(setBatchJob)
+      .catch(() => {});
+  }, [batchJob]);
+
+  // Poll active multi-coin batch backtest job until completion
+  const activeBatchId = batchJob?.id ?? null;
+  const activeBatchStatus = batchJob?.status ?? null;
+  useEffect(() => {
+    if (!activeBatchId || activeBatchStatus !== 'running') return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      void fetchBatchBacktestApi(activeBatchId)
+        .then((next) => {
+          if (active) setBatchJob(next);
+        })
+        .catch(() => {});
+    }, 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [activeBatchId, activeBatchStatus]);
+
+  const handleOpenBatchCoinOnChart = useCallback(
+    (symbol: string, detail: BacktestResponse) => {
+      setPrefs((prev) => ({ ...prev, symbol }));
+      setBacktestReport(detail);
+      setStrategyOverlays(detail.overlays);
+      setStrategyIntents(detail.intents);
+      setStrategyPriceLines(detail.priceLines);
+      setStrategyVisualContext({
+        market: detail.snapshot.market,
+        symbol: detail.snapshot.symbol,
+        timeframe: detail.snapshot.timeframe,
+      });
+      setShowStrategyOnChart(true);
+    },
+    [],
+  );
+
   // Poll DEMO paper trading state while a session is running or paused
   // Also keep DEMO session's symbol warm via browser stream if user is viewing another chart!
   const paperSessionMarket = paperState?.session?.market;
@@ -1175,8 +1257,6 @@ export function TerminalPage() {
         paperEquity={paperState?.account?.equity ?? null}
         activeAlertsCount={priceAlerts.filter((a) => !a.triggered).length}
         killSwitchEngaged={killSwitchEngaged}
-        appMode={appMode}
-        onChangeAppMode={setAppMode}
         onOpenMarketSelector={() => {
           setSelectorMarket(prefs.market);
           setIsMarketSelectorOpen(true);
@@ -1230,22 +1310,7 @@ export function TerminalPage() {
         </div>
       ) : null}
 
-      {appMode === 'research-lab' ? (
-        <Suspense
-          fallback={
-            <div className="glass-panel flex flex-1 items-center justify-center rounded-2xl border text-xs text-slate-500">
-              Загрузка AI Strategy Research Lab...
-            </div>
-          }
-        >
-          <ResearchLabWorkspace
-            strategies={strategies}
-            defaultMarket={prefs.market}
-            defaultSymbol={prefs.symbol}
-          />
-        </Suspense>
-      ) : (
-        <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden">
         <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden">
           <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
             <main className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border">
@@ -1375,36 +1440,69 @@ export function TerminalPage() {
             ) : null}
           </div>
 
-          {/* Coexisting Backtest Report + DEMO Monitor (both preserved simultaneously across reloads!) */}
-          {backtestReport && showPaperMonitor && paperState ? (
-            <div className="flex items-center gap-1 px-1">
-              <button
-                type="button"
-                onClick={() => setBottomDrawerTab('backtest')}
-                className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
-                  bottomDrawerTab === 'backtest'
-                    ? 'glass-active-pill'
-                    : 'glass-control text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                Отчёт бэктеста ({backtestReport.snapshot.symbol})
-              </button>
-              <button
-                type="button"
-                onClick={() => setBottomDrawerTab('paper')}
-                className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
-                  bottomDrawerTab === 'paper'
-                    ? 'glass-active-pill'
-                    : 'glass-control text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                DEMO Монитор (${paperState.account.equity.toFixed(2)})
-              </button>
+          {/* Coexisting Single Backtest + Multi-Coin Batch + DEMO Monitor */}
+          {[Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1 ? (
+            <div className="flex flex-wrap items-center gap-1 px-1">
+              {batchJob ? (
+                <button
+                  type="button"
+                  onClick={() => setBottomDrawerTab('batch')}
+                  className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                    bottomDrawerTab === 'batch'
+                      ? 'glass-active-pill'
+                      : 'glass-control text-sky-700 dark:text-sky-300'
+                  }`}
+                >
+                  Мульти-тест ({batchJob.completedCount}/{batchJob.totalSymbols})
+                </button>
+              ) : null}
+              {backtestReport ? (
+                <button
+                  type="button"
+                  onClick={() => setBottomDrawerTab('backtest')}
+                  className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                    bottomDrawerTab === 'backtest'
+                      ? 'glass-active-pill'
+                      : 'glass-control text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Отчёт бэктеста ({backtestReport.snapshot.symbol})
+                </button>
+              ) : null}
+              {showPaperMonitor && paperState ? (
+                <button
+                  type="button"
+                  onClick={() => setBottomDrawerTab('paper')}
+                  className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                    bottomDrawerTab === 'paper'
+                      ? 'glass-active-pill'
+                      : 'glass-control text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  DEMO Монитор (${paperState.account.equity.toFixed(2)})
+                </button>
+              ) : null}
             </div>
           ) : null}
 
+          {batchJob &&
+          (bottomDrawerTab === 'batch' ||
+            (!backtestReport && !(showPaperMonitor && paperState))) ? (
+            <BatchBacktestReportPanel
+              batch={batchJob}
+              onCancel={handleCancelBatchBacktest}
+              onOpenCoinOnChart={handleOpenBatchCoinOnChart}
+              onClose={() => {
+                setBatchJob(null);
+                if (backtestReport) setBottomDrawerTab('backtest');
+                else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
+              }}
+            />
+          ) : null}
+
           {backtestReport &&
-          (!showPaperMonitor || !paperState || bottomDrawerTab === 'backtest') ? (
+          (bottomDrawerTab === 'backtest' ||
+            (!batchJob && !(showPaperMonitor && paperState))) ? (
             <BacktestReportPanel
               report={backtestReport}
               pricePrecision={pricePrecision}
@@ -1416,19 +1514,27 @@ export function TerminalPage() {
                 setSidebarTab('paper');
                 setIsWatchlistOpen(true);
               }}
-              onClose={() => setBacktestReport(null)}
+              onClose={() => {
+                setBacktestReport(null);
+                if (batchJob) setBottomDrawerTab('batch');
+                else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
+              }}
             />
           ) : null}
 
           {showPaperMonitor &&
           paperState &&
-          (!backtestReport || bottomDrawerTab === 'paper') ? (
+          (bottomDrawerTab === 'paper' || (!backtestReport && !batchJob)) ? (
             <PaperMonitorPanel
               paperState={paperState}
               pricePrecision={pricePrecision}
               isBusy={isPaperBusy}
               onClosePosition={handleClosePaperPosition}
-              onDismiss={() => setShowPaperMonitor(false)}
+              onDismiss={() => {
+                setShowPaperMonitor(false);
+                if (batchJob) setBottomDrawerTab('batch');
+                else if (backtestReport) setBottomDrawerTab('backtest');
+              }}
             />
           ) : null}
         </div>
@@ -1568,11 +1674,17 @@ export function TerminalPage() {
                 marketSpecs={marketSpecs}
                 specsLoading={specsLoading}
                 isRunning={isBacktestRunning}
+                isBatchRunning={isBatchStarting || batchJob?.status === 'running'}
                 error={backtestError}
                 hasValidationErrors={strategyValidationErrors.length > 0}
+                availableSymbols={symbolsByMarket[prefs.market] ?? []}
+                watchlistSymbols={watchlist
+                  .filter((w) => w.market === prefs.market)
+                  .map((w) => w.symbol)}
                 onChangeLimit={setBacktestLimit}
                 onChangeConfig={setBacktestConfig}
                 onRun={handleRunBacktest}
+                onRunBatch={handleRunBatchBacktest}
                 onOpenCompare={() => setIsCompareOpen(true)}
               />
             ) : (
@@ -1604,8 +1716,7 @@ export function TerminalPage() {
             </div>
           </aside>
         ) : null}
-        </div>
-      )}
+      </div>
 
       {/* Mobile Bottom Navigation Bar (< lg) */}
       <nav

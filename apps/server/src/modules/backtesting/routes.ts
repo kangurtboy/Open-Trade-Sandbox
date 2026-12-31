@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { AppError } from '../../shared/errors.js';
 import type { MarketDataService } from '../market-data/service.js';
 import type { StrategyRegistry } from '../strategy-catalog/registry.js';
+import type { BatchBacktestService } from './batchService.js';
 import { runBacktest } from './engine.js';
 
 const executionSchema = z.object({
@@ -91,6 +92,18 @@ const sweepRequestSchema = z.object({
   execution: executionSchema,
 });
 
+const batchRequestSchema = z.object({
+  mode: z.enum(['selected', 'random']),
+  strategyId: z.string().min(1),
+  market: z.enum(MARKET_IDS),
+  timeframe: z.enum(TIMEFRAMES),
+  limit: z.coerce.number().int().min(50).max(5000).default(300),
+  params: z.record(z.union([z.number(), z.string(), z.boolean()])).default({}),
+  execution: executionSchema,
+  symbols: z.array(symbolSchema).max(100).optional(),
+  randomCount: z.coerce.number().int().min(2).max(100).optional(),
+});
+
 async function loadBacktestDataset(
   marketDataService: MarketDataService,
   params: {
@@ -148,6 +161,7 @@ export function registerBacktestRoutes(
   app: FastifyInstance,
   registry: StrategyRegistry,
   marketDataService: MarketDataService,
+  batchService?: BatchBacktestService,
 ): void {
   app.post('/api/v1/backtests/run', async (request): Promise<BacktestResponse> => {
     const parsed = backtestRequestSchema.safeParse(request.body);
@@ -361,4 +375,33 @@ export function registerBacktestRoutes(
       runAt: new Date().toISOString(),
     };
   });
+
+  if (batchService) {
+    app.post('/api/v1/backtests/batch/start', async (request) => {
+      const parsed = batchRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        throw new AppError('BAD_REQUEST', 'Некорректные параметры пакетного бэктеста', parsed.error.flatten());
+      }
+      return batchService.startBatch(parsed.data);
+    });
+
+    app.get<{ Params: { id: string } }>('/api/v1/backtests/batch/:id', async (request) => {
+      return batchService.getJob(request.params.id);
+    });
+
+    app.post<{ Params: { id: string } }>('/api/v1/backtests/batch/:id/cancel', async (request) => {
+      return batchService.cancelJob(request.params.id);
+    });
+
+    app.get<{ Params: { id: string; symbol: string } }>(
+      '/api/v1/backtests/batch/:id/coin/:symbol',
+      async (request) => {
+        return batchService.getCoinDetail(request.params.id, request.params.symbol);
+      },
+    );
+
+    app.get<{ Params: { id: string } }>('/api/v1/backtests/batch/:id/ai-export', async (request) => {
+      return batchService.buildAiExport(request.params.id);
+    });
+  }
 }

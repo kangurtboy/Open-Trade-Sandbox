@@ -250,3 +250,136 @@ export interface ParameterSweepResponse {
   results: ParameterSweepRow[];
   runAt: string;
 }
+
+export type MarketRegime = 'BULL_TREND' | 'BEAR_TREND' | 'SIDEWAYS';
+
+export interface MarketContextSummary {
+  regime: MarketRegime;
+  priceChangePct: number;
+  avgAtrPct: number;
+  highPrice: number;
+  lowPrice: number;
+  rangePct: number;
+}
+
+export interface ExitReasonBreakdown {
+  stopLoss: number;
+  takeProfit: number;
+  trailingStop: number;
+  signal: number;
+  liquidation: number;
+  circuitBreaker: number;
+  endOfPeriod: number;
+}
+
+export type BatchBacktestMode = 'selected' | 'random';
+
+export interface BatchBacktestRequest {
+  mode: BatchBacktestMode;
+  strategyId: string;
+  market: MarketId;
+  timeframe: Timeframe;
+  limit: number;
+  params: Record<string, number | string | boolean>;
+  execution: BacktestExecutionConfig;
+  symbols?: string[];
+  randomCount?: number; // 2..100
+}
+
+export type BatchCoinStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface BatchCoinResultSummary {
+  symbol: string;
+  status: BatchCoinStatus;
+  fromTime: number | null;
+  toTime: number | null;
+  candlesCount: number;
+  marketContext?: MarketContextSummary;
+  metrics?: BacktestMetrics;
+  exitBreakdown?: ExitReasonBreakdown;
+  walkForward?: WalkForwardSummary;
+  sampleSizeWarning?: string;
+  error?: string;
+  durationMs?: number;
+}
+
+export interface BatchRegimeStats {
+  count: number;
+  profitable: number;
+  medianNetPnlPct: number;
+}
+
+export type BatchJobStatus =
+  | 'running'
+  | 'completed'
+  | 'completed_with_errors'
+  | 'failed'
+  | 'cancelled';
+
+export interface BatchBacktestJobState {
+  id: string;
+  status: BatchJobStatus;
+  mode: BatchBacktestMode;
+  strategyId: string;
+  strategyName: string;
+  market: MarketId;
+  timeframe: Timeframe;
+  candleLimit: number;
+  params: Record<string, number | string | boolean>;
+  execution: BacktestExecutionConfig;
+  totalSymbols: number;
+  completedCount: number;
+  failedCount: number;
+  pendingCount: number;
+  progressPct: number;
+  profitableCoinsCount: number;
+  losingCoinsCount: number;
+  medianNetPnlPct: number | null;
+  avgDrawdownPct: number | null;
+  bestSymbol: string | null;
+  worstSymbol: string | null;
+  regimeSummary: Record<MarketRegime, BatchRegimeStats>;
+  results: BatchCoinResultSummary[];
+  startedAt: string;
+  updatedAt: string;
+  completedAt?: string;
+  savedFilePath?: string;
+}
+
+export interface BatchBacktestAiExportCoin extends BatchCoinResultSummary {
+  tradesCount: number;
+  trades: BacktestTrade[];
+  assumptions: string[];
+}
+
+export interface BatchBacktestAiExport {
+  exportVersion: string;
+  exportedAt: string;
+  batchId: string;
+  instructionsForAi: string;
+  strategy: {
+    id: string;
+    name: string;
+    params: Record<string, number | string | boolean>;
+  };
+  testSetup: {
+    market: MarketId;
+    timeframe: Timeframe;
+    candleLimit: number;
+    mode: BatchBacktestMode;
+    execution: BacktestExecutionConfig;
+  };
+  aggregateSummary: {
+    totalSymbols: number;
+    completedCount: number;
+    failedCount: number;
+    profitableCoinsCount: number;
+    losingCoinsCount: number;
+    medianNetPnlPct: number | null;
+    avgDrawdownPct: number | null;
+    bestSymbol: string | null;
+    worstSymbol: string | null;
+    regimeSummary: Record<MarketRegime, BatchRegimeStats>;
+  };
+  coins: BatchBacktestAiExportCoin[];
+}

@@ -10,6 +10,7 @@ dns.setDefaultResultOrder('ipv4first');
 import { loadConfig, type ServerConfig } from '../config/env.js';
 import { createAiResearchProvider } from '../modules/ai-assistant/provider.js';
 import { registerAiAssistantRoutes } from '../modules/ai-assistant/routes.js';
+import { BatchBacktestService } from '../modules/backtesting/batchService.js';
 import { registerBacktestRoutes } from '../modules/backtesting/routes.js';
 import { registerDiagnosticsRoutes } from '../modules/diagnostics/routes.js';
 import { registerSecurityRoutes } from '../modules/exchange-accounts/routes.js';
@@ -107,6 +108,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     await paperTradingService.stopSession('CLOSE_POSITIONS');
   });
   const aiResearchProvider = createAiResearchProvider();
+  const batchBacktestService = new BatchBacktestService(
+    strategyRegistry,
+    marketDataService,
+    resolvedDataDir,
+  );
   const researchLabService = new ResearchLabService(
     strategyRegistry,
     marketDataService,
@@ -121,7 +127,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   registerMarketDataRoutes(app, marketDataService);
   registerStrategyRoutes(app, strategyRegistry, marketDataService);
   registerStrategyLabRoutes(app, strategyRegistry, marketDataService, resolvedDataDir);
-  registerBacktestRoutes(app, strategyRegistry, marketDataService);
+  registerBacktestRoutes(app, strategyRegistry, marketDataService, batchBacktestService);
   registerPaperTradingRoutes(app, paperTradingService);
   registerAiAssistantRoutes(app, strategyRegistry, aiResearchProvider);
   registerSecurityRoutes(app, securityService);

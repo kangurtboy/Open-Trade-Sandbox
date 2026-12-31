@@ -15,6 +15,8 @@ import {
   Wallet,
 } from 'lucide-react';
 
+import { GlassSelect } from '../../components/GlassSelect';
+
 interface PaperTradingPanelProps {
   strategy: StrategyDefinitionMeta | null;
   symbol: string;
@@ -402,15 +404,16 @@ export function PaperTradingPanel({
           <label htmlFor="paper-stop-behavior" className="text-[11px] text-slate-600 dark:text-slate-300">
             При остановке сессии
           </label>
-          <select
+          <GlassSelect
             id="paper-stop-behavior"
             value={stopBehavior}
-            onChange={(e) => onChangeStopBehavior(e.target.value as PaperStopBehavior)}
-            className="glass-control w-full rounded-lg px-2 py-1.5 text-xs text-slate-900 dark:bg-slate-900 dark:text-white"
-          >
-            <option value="CLOSE_POSITIONS">Закрыть открытые позиции</option>
-            <option value="KEEP_POSITIONS">Оставить позиции открытыми</option>
-          </select>
+            onChange={(v) => onChangeStopBehavior(v as PaperStopBehavior)}
+            options={[
+              { value: 'CLOSE_POSITIONS', label: 'Закрыть открытые позиции' },
+              { value: 'KEEP_POSITIONS', label: 'Оставить позиции открытыми' },
+            ]}
+            className="w-full rounded-lg"
+          />
         </div>
 
         <div className="rounded-xl border border-slate-900/10 bg-white/30 p-2 text-[10px] leading-relaxed text-slate-500 dark:border-white/10 dark:bg-white/[0.02] dark:text-slate-400">

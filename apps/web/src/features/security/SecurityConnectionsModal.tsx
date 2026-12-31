@@ -30,6 +30,8 @@ import {
   stopRunnerJobApi,
 } from '../../services/api/securityApi';
 
+import { GlassSelect } from '../../components/GlassSelect';
+
 interface SecurityConnectionsModalProps {
   isOpen: boolean;
   onStatusChange?: (status: SecurityStatusResponse) => void;
@@ -243,15 +245,16 @@ export function SecurityConnectionsModal({
               </div>
 
               <form onSubmit={handleConnect} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <select
-                  aria-label="Биржа"
+                <GlassSelect
+                  ariaLabel="Биржа"
                   value={market}
-                  onChange={(e) => setMarket(e.target.value as MarketId)}
-                  className="glass-control rounded-xl px-2.5 py-2 text-xs text-slate-900 dark:bg-slate-900 dark:text-white"
-                >
-                  <option value="binance-futures">Binance USDT-M Futures (Read-Only)</option>
-                  <option value="bybit-futures">Bybit Linear Futures (Read-Only)</option>
-                </select>
+                  onChange={(v) => setMarket(v as MarketId)}
+                  options={[
+                    { value: 'binance-futures', label: 'Binance USDT-M Futures (Read-Only)' },
+                    { value: 'bybit-futures', label: 'Bybit Linear Futures (Read-Only)' },
+                  ]}
+                  className="w-full py-2"
+                />
                 <input
                   type="text"
                   required

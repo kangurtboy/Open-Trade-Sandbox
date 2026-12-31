@@ -1,6 +1,7 @@
 import { TIMEFRAMES, type Candle, type MarketId, type Timeframe } from '@ots/shared';
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { GlassSelect } from '../../../components/GlassSelect';
 import { fetchCandles } from '../../../services/api/marketApi';
 import type { ChartSettings, ResolvedTheme } from '../types';
 import { CandlestickChart } from './CandlestickChart';
@@ -64,31 +65,24 @@ export function SecondaryChartPane({
     >
       <div className="flex h-10 flex-nowrap items-center justify-between gap-2 border-b border-white/40 bg-white/30 px-2.5 backdrop-blur-md dark:border-white/10 dark:bg-white/[0.03]">
         <div className="flex items-center gap-2">
-          <select
-            aria-label="Пара второго графика"
+          <GlassSelect
+            ariaLabel="Пара второго графика"
             value={symbol}
-            onChange={(e) => onChangeSymbol(e.target.value)}
-            className="glass-control rounded-lg px-2 py-1 font-mono text-xs font-bold text-slate-900 dark:bg-slate-900 dark:text-white"
-          >
-            {Array.from(new Set([symbol, ...QUICK_SYMBOLS])).map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+            onChange={onChangeSymbol}
+            options={Array.from(new Set([symbol, ...QUICK_SYMBOLS])).map((s) => ({
+              value: s,
+              label: s,
+            }))}
+            className="rounded-lg px-2 py-1 font-mono font-bold"
+          />
 
-          <select
-            aria-label="Таймфрейм второго графика"
+          <GlassSelect
+            ariaLabel="Таймфрейм второго графика"
             value={timeframe}
-            onChange={(e) => onChangeTimeframe(e.target.value as Timeframe)}
-            className="glass-control rounded-lg px-2 py-1 font-mono text-xs text-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            {TIMEFRAMES.map((tf) => (
-              <option key={tf} value={tf}>
-                {tf}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => onChangeTimeframe(v as Timeframe)}
+            options={TIMEFRAMES.map((tf) => ({ value: tf, label: tf }))}
+            className="rounded-lg px-2 py-1 font-mono"
+          />
 
           {lastPrice !== null ? (
             <span className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">

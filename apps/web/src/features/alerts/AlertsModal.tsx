@@ -1,6 +1,7 @@
 import type { MarketId } from '@ots/shared';
 import { Bell, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { GlassSelect } from '../../components/GlassSelect';
 import type { PriceAlert } from '../../storage/localSettings';
 
 interface AlertsModalProps {
@@ -82,15 +83,16 @@ export function AlertsModal({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <select
-              aria-label="Условие алерта"
+            <GlassSelect
+              ariaLabel="Условие алерта"
               value={condition}
-              onChange={(e) => setCondition(e.target.value as 'above' | 'below')}
-              className="glass-control rounded-xl px-2.5 py-2 text-xs text-slate-900 dark:bg-slate-900 dark:text-white"
-            >
-              <option value="above">Цена выше (≥)</option>
-              <option value="below">Цена ниже (≤)</option>
-            </select>
+              onChange={(v) => setCondition(v as 'above' | 'below')}
+              options={[
+                { value: 'above', label: 'Цена выше (≥)' },
+                { value: 'below', label: 'Цена ниже (≤)' },
+              ]}
+              className="w-full py-2"
+            />
 
             <input
               type="number"

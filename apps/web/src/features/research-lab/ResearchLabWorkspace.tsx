@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { GlassSelect } from '../../components/GlassSelect';
 import {
   analyzeResearchCampaignApi,
   cancelResearchCampaignApi,
@@ -555,17 +556,13 @@ export function ResearchLabWorkspace({
                     placeholder="Название кампании"
                     className="glass-control rounded-xl px-3 py-1.5 text-xs text-slate-900 outline-none dark:text-white"
                   />
-                  <select
+                  <GlassSelect
                     value={wizStrategyId}
-                    onChange={(e) => handleWizardStrategyChange(e.target.value)}
-                    className="glass-control rounded-xl px-3 py-1.5 text-xs text-slate-900 outline-none dark:bg-slate-900 dark:text-white"
-                  >
-                    {strategies.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={handleWizardStrategyChange}
+                    options={strategies.map((s) => ({ value: s.id, label: s.name }))}
+                    className="w-full"
+                    testId="wiz-strategy-select"
+                  />
                 </div>
               </div>
 
@@ -574,14 +571,15 @@ export function ResearchLabWorkspace({
                   2. Биржа и торговые пары (через запятую)
                 </label>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <select
+                  <GlassSelect
                     value={wizMarket}
-                    onChange={(e) => setWizMarket(e.target.value as MarketId)}
-                    className="glass-control rounded-xl px-3 py-1.5 text-xs text-slate-900 outline-none dark:bg-slate-900 dark:text-white"
-                  >
-                    <option value="binance-futures">Binance Futures</option>
-                    <option value="bybit-futures">Bybit Futures</option>
-                  </select>
+                    onChange={(v) => setWizMarket(v as MarketId)}
+                    options={[
+                      { value: 'binance-futures', label: 'Binance Futures' },
+                      { value: 'bybit-futures', label: 'Bybit Futures' },
+                    ]}
+                    className="w-full"
+                  />
                   <input
                     type="text"
                     value={wizSymbolsInput}
@@ -622,18 +620,19 @@ export function ResearchLabWorkspace({
                       </button>
                     );
                   })}
-                  <select
-                    value={wizCandleLimit}
-                    onChange={(e) => setWizCandleLimit(Number(e.target.value))}
-                    className="glass-control ml-auto rounded-xl px-2.5 py-1 font-mono text-xs text-slate-900 dark:bg-slate-900 dark:text-white"
-                  >
-                    <option value={150}>150 свечей</option>
-                    <option value={300}>300 свечей</option>
-                    <option value={500}>500 свечей</option>
-                    <option value={1000}>1000 свечей</option>
-                    <option value={2000}>2000 свечей (Pro)</option>
-                    <option value={5000}>5000 свечей (Макс.)</option>
-                  </select>
+                  <GlassSelect
+                    value={String(wizCandleLimit)}
+                    onChange={(v) => setWizCandleLimit(Number(v))}
+                    options={[
+                      { value: '150', label: '150 свечей' },
+                      { value: '300', label: '300 свечей' },
+                      { value: '500', label: '500 свечей' },
+                      { value: '1000', label: '1000 свечей' },
+                      { value: '2000', label: '2000 свечей (Pro)' },
+                      { value: '5000', label: '5000 свечей (Макс.)' },
+                    ]}
+                    className="ml-auto font-mono"
+                  />
                 </div>
               </div>
             </div>

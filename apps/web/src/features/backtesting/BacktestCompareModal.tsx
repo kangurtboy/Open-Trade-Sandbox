@@ -8,6 +8,7 @@ import type {
 } from '@ots/shared';
 import { BarChart3, Check, Play, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { GlassSelect } from '../../components/GlassSelect';
 import { compareStrategiesApi, runParameterSweepApi } from '../../services/api/backtestApi';
 
 interface BacktestCompareModalProps {
@@ -259,18 +260,13 @@ export function BacktestCompareModal({
                   <label htmlFor="sweep-param" className="text-[11px] text-slate-500">
                     Параметр ({selectedStrategy?.name ?? '—'})
                   </label>
-                  <select
+                  <GlassSelect
                     id="sweep-param"
                     value={sweepParamKey}
-                    onChange={(e) => setSweepParamKey(e.target.value)}
-                    className="glass-control w-full rounded-xl px-2.5 py-2 text-xs text-slate-900 dark:bg-slate-900 dark:text-white"
-                  >
-                    {numericParams.map((p) => (
-                      <option key={p.key} value={p.key}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setSweepParamKey}
+                    options={numericParams.map((p) => ({ value: p.key, label: p.label }))}
+                    className="w-full py-2"
+                  />
                 </div>
 
                 <div className="space-y-1 sm:col-span-2">

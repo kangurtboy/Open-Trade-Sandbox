@@ -21,6 +21,8 @@ import {
 import { useRef } from 'react';
 import { exportStrategyConfigJson } from '../../services/exportUtils';
 
+import { GlassSelect } from '../../components/GlassSelect';
+
 interface StrategyPanelProps {
   strategy: StrategyDefinitionMeta | null;
   params: Record<string, number | string | boolean>;
@@ -355,18 +357,13 @@ export function StrategyPanel({
                   className="glass-control w-full rounded-lg px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none dark:text-white"
                 />
               ) : field.type === 'select' && field.options ? (
-                <select
+                <GlassSelect
                   id={`param-${field.key}`}
                   value={String(val)}
-                  onChange={(e) => onChangeParam(field.key, e.target.value)}
-                  className="glass-control w-full rounded-lg px-2.5 py-1.5 text-xs text-slate-900 outline-none dark:bg-slate-900 dark:text-white"
-                >
-                  {field.options.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => onChangeParam(field.key, v)}
+                  options={field.options}
+                  className="w-full rounded-lg"
+                />
               ) : null}
 
               {fieldError ? (

@@ -4,6 +4,7 @@ import type {
   StrategyDefinitionMeta,
 } from '@ots/shared';
 import { BarChart3, FlaskConical, Play } from 'lucide-react';
+import { GlassSelect } from '../../components/GlassSelect';
 
 interface BacktestPanelProps {
   strategy: StrategyDefinitionMeta | null;
@@ -176,20 +177,21 @@ export function BacktestPanel({
             >
               Глубина (свечей)
             </label>
-            <select
+            <GlassSelect
               id="bt-candles"
-              value={candleLimit}
-              onChange={(e) => onChangeLimit(Number(e.target.value))}
-              className="glass-control w-full rounded-lg px-2 py-1.5 font-mono text-xs text-slate-900 outline-none dark:bg-slate-900 dark:text-white"
-            >
-              <option value={150}>150</option>
-              <option value={300}>300</option>
-              <option value={500}>500</option>
-              <option value={1000}>1000</option>
-              <option value={2000}>2000 (Pro)</option>
-              <option value={3000}>3000 (Pro)</option>
-              <option value={5000}>5000 (Макс.)</option>
-            </select>
+              value={String(candleLimit)}
+              onChange={(v) => onChangeLimit(Number(v))}
+              options={[
+                { value: '150', label: '150' },
+                { value: '300', label: '300' },
+                { value: '500', label: '500' },
+                { value: '1000', label: '1000' },
+                { value: '2000', label: '2000 (Pro)' },
+                { value: '3000', label: '3000 (Pro)' },
+                { value: '5000', label: '5000 (Макс.)' },
+              ]}
+              className="w-full rounded-lg font-mono"
+            />
           </div>
 
           <div className="space-y-1">

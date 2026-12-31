@@ -331,41 +331,49 @@ export function BacktestReportPanel({
             <div className="glass-control rounded-xl px-2.5 py-1.5">
               <div className="text-[10px] text-slate-500">Profit Factor</div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                {metrics.profitFactor === null ? '∞' : metrics.profitFactor.toFixed(2)}
+                {metrics.profitFactor === null
+                  ? '∞'
+                  : typeof metrics.profitFactor === 'number'
+                    ? metrics.profitFactor.toFixed(2)
+                    : '—'}
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
               <div className="text-[10px] text-slate-500">Sharpe / Sortino</div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                {metrics.sharpeRatio !== null ? metrics.sharpeRatio.toFixed(2) : '—'} /{' '}
-                {metrics.sortinoRatio !== null ? metrics.sortinoRatio.toFixed(2) : '—'}
+                {typeof metrics.sharpeRatio === 'number' ? metrics.sharpeRatio.toFixed(2) : '—'} /{' '}
+                {typeof metrics.sortinoRatio === 'number' ? metrics.sortinoRatio.toFixed(2) : '—'}
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
               <div className="text-[10px] text-slate-500">Recovery / Exp.</div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                {metrics.recoveryFactor === null ? '∞' : metrics.recoveryFactor.toFixed(2)} / $
-                {metrics.expectancy.toFixed(2)}
+                {metrics.recoveryFactor === null
+                  ? '∞'
+                  : typeof metrics.recoveryFactor === 'number'
+                    ? metrics.recoveryFactor.toFixed(2)
+                    : '—'}{' '}
+                / ${typeof metrics.expectancy === 'number' ? metrics.expectancy.toFixed(2) : '0.00'}
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
               <div className="text-[10px] text-slate-500">Комиссии / Фанд.</div>
               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                -${metrics.totalFees.toFixed(2)} / {metrics.totalFunding > 0 ? '-' : '+'}$
-                {Math.abs(metrics.totalFunding).toFixed(2)}
+                -${(metrics.totalFees ?? 0).toFixed(2)} / {(metrics.totalFunding ?? 0) > 0 ? '-' : '+'}$
+                {Math.abs(metrics.totalFunding ?? 0).toFixed(2)}
               </div>
             </div>
             <div className="glass-control rounded-xl px-2.5 py-1.5">
               <div className="text-[10px] text-slate-500">Серия W/L · Ликв.</div>
               <div
                 className={`font-mono text-xs font-semibold ${
-                  metrics.liquidationsCount > 0
+                  (metrics.liquidationsCount ?? 0) > 0
                     ? 'text-rose-500'
                     : 'text-slate-900 dark:text-white'
                 }`}
               >
-                {metrics.maxConsecutiveWins}/{metrics.maxConsecutiveLosses} ·{' '}
-                {metrics.liquidationsCount}
+                {metrics.maxConsecutiveWins ?? 0}/{metrics.maxConsecutiveLosses ?? 0} ·{' '}
+                {metrics.liquidationsCount ?? 0}
               </div>
             </div>
           </div>

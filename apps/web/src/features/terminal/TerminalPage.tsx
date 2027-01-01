@@ -1402,7 +1402,7 @@ export function TerminalPage() {
   return (
     <div
       ref={terminalRootRef}
-      className="liquid-backdrop flex h-full w-full flex-col gap-2 p-2 text-slate-900 dark:text-slate-100"
+      className="liquid-backdrop flex h-full w-full flex-col gap-1.5 p-1.5 text-slate-900 dark:text-slate-100"
     >
       <TerminalHeader
         market={prefs.market}
@@ -1474,9 +1474,9 @@ export function TerminalPage() {
         </div>
       ) : null}
 
-      <div className="relative flex min-h-0 flex-1 gap-2 overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden">
-          <div className="flex min-h-0 flex-1 gap-2 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 gap-1.5 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-hidden">
+          <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden">
             <main className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border">
               <ChartToolbar
                 activeTool={activeTool}
@@ -1611,16 +1611,16 @@ export function TerminalPage() {
           {backtestReport || batchJob || (showPaperMonitor && paperState) ? (
             <div
               style={{ height: `${bottomDrawerHeight}px` }}
-              className="flex shrink-0 flex-col gap-1.5"
+              className="relative flex shrink-0 flex-col gap-1"
               data-testid="resizable-bottom-drawer"
             >
-              {/* Drag handle to resize bottom panel height (double-click to reset) */}
+              {/* Invisible edge-only drag zone (zero visual clutter; highlights subtly on hover/drag) */}
               <div
                 role="separator"
                 aria-orientation="horizontal"
                 aria-label="Изменить высоту нижней панели"
                 data-testid="bottom-drawer-resize-handle"
-                title="Потяните вверх/вниз для изменения размера (двойной клик — сброс)"
+                title="Потяните границу вверх/вниз для изменения размера (двойной клик — сброс)"
                 onPointerDown={handleStartDrawerResize}
                 onDoubleClick={() => {
                   setBottomDrawerHeight(280);
@@ -1630,24 +1630,18 @@ export function TerminalPage() {
                     // Ignore
                   }
                 }}
-                className="group flex h-2.5 w-full shrink-0 cursor-row-resize select-none items-center justify-center"
-              >
-                <div
-                  className={`h-1 w-14 rounded-full transition-colors ${
-                    isResizingDrawer
-                      ? 'bg-sky-500'
-                      : 'bg-slate-400/40 group-hover:bg-sky-400/80 dark:bg-white/20 dark:group-hover:bg-sky-400/80'
-                  }`}
-                />
-              </div>
+                className={`absolute -top-1.5 inset-x-3 z-30 h-2.5 cursor-row-resize select-none rounded-full transition-colors ${
+                  isResizingDrawer ? 'bg-sky-500/35' : 'hover:bg-sky-500/20'
+                }`}
+              />
 
               {[Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1 ? (
-                <div className="flex shrink-0 flex-wrap items-center gap-1 px-1">
+                <div className="flex shrink-0 flex-wrap items-center gap-1 px-0.5">
                   {batchJob ? (
                     <button
                       type="button"
                       onClick={() => setBottomDrawerTab('batch')}
-                      className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                      className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
                         bottomDrawerTab === 'batch'
                           ? 'glass-active-pill'
                           : 'glass-control text-sky-700 dark:text-sky-300'
@@ -1660,7 +1654,7 @@ export function TerminalPage() {
                     <button
                       type="button"
                       onClick={() => setBottomDrawerTab('backtest')}
-                      className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                      className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
                         bottomDrawerTab === 'backtest'
                           ? 'glass-active-pill'
                           : 'glass-control text-slate-600 dark:text-slate-300'
@@ -1673,7 +1667,7 @@ export function TerminalPage() {
                     <button
                       type="button"
                       onClick={() => setBottomDrawerTab('paper')}
-                      className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                      className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
                         bottomDrawerTab === 'paper'
                           ? 'glass-active-pill'
                           : 'glass-control text-amber-700 dark:text-amber-300'

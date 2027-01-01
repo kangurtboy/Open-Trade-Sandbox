@@ -117,6 +117,13 @@ export function resetPaperAccountApi(
   });
 }
 
+export function clearPaperHistoryApi(signal?: AbortSignal): Promise<PaperStateResponse> {
+  return requestPaper<PaperStateResponse>('/api/v1/paper/history/clear', {
+    method: 'POST',
+    signal,
+  });
+}
+
 export function reconcilePaperApi(signal?: AbortSignal): Promise<PaperReconciliationResponse> {
   return requestPaper<PaperReconciliationResponse>('/api/v1/paper/reconcile', {
     method: 'POST',

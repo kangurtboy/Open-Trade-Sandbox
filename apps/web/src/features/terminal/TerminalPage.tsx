@@ -44,6 +44,7 @@ import {
   fetchSymbols,
 } from '../../services/api/marketApi';
 import {
+  clearPaperHistoryApi,
   closePaperPositionApi,
   fetchPaperState,
   pausePaperSessionApi,
@@ -280,6 +281,16 @@ export function TerminalPage() {
     () => initialSessionUi?.showPaperMonitor ?? false,
   );
   const [bottomDrawerTab, setBottomDrawerTab] = useState<'backtest' | 'batch' | 'paper'>('backtest');
+  const [bottomDrawerHeight, setBottomDrawerHeight] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('ots.bottomDrawerHeight'));
+      if (Number.isFinite(saved) && saved >= 140 && saved <= 700) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 280;
+  });
+  const [isResizingDrawer, setIsResizingDrawer] = useState(false);
 
   // Advanced Terminal state (Phase 5): indicators, split-chart workspace, alerts, compare/sweep modal
   const [workspace, setWorkspace] = useState<WorkspaceLayout>(() => loadWorkspaceLayout());
@@ -1228,6 +1239,52 @@ export function TerminalPage() {
       .finally(() => setIsPaperBusy(false));
   }, [backtestConfig.initialCapital]);
 
+  const handleClearPaperHistory = useCallback(() => {
+    setIsPaperBusy(true);
+    setPaperError(null);
+    void clearPaperHistoryApi()
+      .then(setPaperState)
+      .catch((err: unknown) => {
+        setPaperError(err instanceof Error ? err.message : 'Ошибка очистки истории DEMO');
+      })
+      .finally(() => setIsPaperBusy(false));
+  }, []);
+
+  const handleStartDrawerResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const startHeight = bottomDrawerHeight;
+      setIsResizingDrawer(true);
+
+      const onMove = (ev: PointerEvent) => {
+        const delta = startY - ev.clientY;
+        const maxH = Math.max(260, Math.floor(window.innerHeight * 0.72));
+        const next = Math.max(150, Math.min(maxH, Math.round(startHeight + delta)));
+        setBottomDrawerHeight(next);
+      };
+
+      const onUp = (ev: PointerEvent) => {
+        const delta = startY - ev.clientY;
+        const maxH = Math.max(260, Math.floor(window.innerHeight * 0.72));
+        const finalH = Math.max(150, Math.min(maxH, Math.round(startHeight + delta)));
+        setBottomDrawerHeight(finalH);
+        setIsResizingDrawer(false);
+        try {
+          window.localStorage.setItem('ots.bottomDrawerHeight', String(finalH));
+        } catch {
+          // Ignore storage errors
+        }
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [bottomDrawerHeight],
+  );
+
   // Persist workspace layout (indicators & split-chart)
   useEffect(() => {
     saveWorkspaceLayout(workspace);
@@ -1550,102 +1607,138 @@ export function TerminalPage() {
             ) : null}
           </div>
 
-          {/* Coexisting Single Backtest + Multi-Coin Batch + DEMO Monitor */}
-          {[Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1 ? (
-            <div className="flex flex-wrap items-center gap-1 px-1">
-              {batchJob ? (
-                <button
-                  type="button"
-                  onClick={() => setBottomDrawerTab('batch')}
-                  className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
-                    bottomDrawerTab === 'batch'
-                      ? 'glass-active-pill'
-                      : 'glass-control text-sky-700 dark:text-sky-300'
+          {/* Resizable Bottom Drawer: Single Backtest + Multi-Coin Batch + DEMO Monitor */}
+          {backtestReport || batchJob || (showPaperMonitor && paperState) ? (
+            <div
+              style={{ height: `${bottomDrawerHeight}px` }}
+              className="flex shrink-0 flex-col gap-1.5"
+              data-testid="resizable-bottom-drawer"
+            >
+              {/* Drag handle to resize bottom panel height (double-click to reset) */}
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Изменить высоту нижней панели"
+                data-testid="bottom-drawer-resize-handle"
+                title="Потяните вверх/вниз для изменения размера (двойной клик — сброс)"
+                onPointerDown={handleStartDrawerResize}
+                onDoubleClick={() => {
+                  setBottomDrawerHeight(280);
+                  try {
+                    window.localStorage.setItem('ots.bottomDrawerHeight', '280');
+                  } catch {
+                    // Ignore
+                  }
+                }}
+                className="group flex h-2.5 w-full shrink-0 cursor-row-resize select-none items-center justify-center"
+              >
+                <div
+                  className={`h-1 w-14 rounded-full transition-colors ${
+                    isResizingDrawer
+                      ? 'bg-sky-500'
+                      : 'bg-slate-400/40 group-hover:bg-sky-400/80 dark:bg-white/20 dark:group-hover:bg-sky-400/80'
                   }`}
-                >
-                  Мульти-тест ({batchJob.completedCount}/{batchJob.totalSymbols})
-                </button>
+                />
+              </div>
+
+              {[Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1 ? (
+                <div className="flex shrink-0 flex-wrap items-center gap-1 px-1">
+                  {batchJob ? (
+                    <button
+                      type="button"
+                      onClick={() => setBottomDrawerTab('batch')}
+                      className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                        bottomDrawerTab === 'batch'
+                          ? 'glass-active-pill'
+                          : 'glass-control text-sky-700 dark:text-sky-300'
+                      }`}
+                    >
+                      Мульти-тест ({batchJob.completedCount}/{batchJob.totalSymbols})
+                    </button>
+                  ) : null}
+                  {backtestReport ? (
+                    <button
+                      type="button"
+                      onClick={() => setBottomDrawerTab('backtest')}
+                      className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                        bottomDrawerTab === 'backtest'
+                          ? 'glass-active-pill'
+                          : 'glass-control text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Отчёт бэктеста ({backtestReport.snapshot.symbol})
+                    </button>
+                  ) : null}
+                  {showPaperMonitor && paperState ? (
+                    <button
+                      type="button"
+                      onClick={() => setBottomDrawerTab('paper')}
+                      className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
+                        bottomDrawerTab === 'paper'
+                          ? 'glass-active-pill'
+                          : 'glass-control text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      DEMO Монитор (${paperState.account.equity.toFixed(2)})
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
-              {backtestReport ? (
-                <button
-                  type="button"
-                  onClick={() => setBottomDrawerTab('backtest')}
-                  className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
-                    bottomDrawerTab === 'backtest'
-                      ? 'glass-active-pill'
-                      : 'glass-control text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  Отчёт бэктеста ({backtestReport.snapshot.symbol})
-                </button>
+
+              {batchJob &&
+              (bottomDrawerTab === 'batch' ||
+                (!backtestReport && !(showPaperMonitor && paperState))) ? (
+                <BatchBacktestReportPanel
+                  batch={batchJob}
+                  onCancel={handleCancelBatchBacktest}
+                  onOpenCoinOnChart={handleOpenBatchCoinOnChart}
+                  onClose={() => {
+                    setBatchJob(null);
+                    if (backtestReport) setBottomDrawerTab('backtest');
+                    else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
+                  }}
+                />
               ) : null}
-              {showPaperMonitor && paperState ? (
-                <button
-                  type="button"
-                  onClick={() => setBottomDrawerTab('paper')}
-                  className={`rounded-xl px-3 py-1 text-[11px] font-semibold transition-all ${
-                    bottomDrawerTab === 'paper'
-                      ? 'glass-active-pill'
-                      : 'glass-control text-amber-700 dark:text-amber-300'
-                  }`}
-                >
-                  DEMO Монитор (${paperState.account.equity.toFixed(2)})
-                </button>
+
+              {backtestReport &&
+              (bottomDrawerTab === 'backtest' ||
+                (!batchJob && !(showPaperMonitor && paperState))) ? (
+                <BacktestReportPanel
+                  report={backtestReport}
+                  pricePrecision={pricePrecision}
+                  onAnalyzeWithAi={() => {
+                    setAiInitialTab('backtest');
+                    setIsAiAssistantOpen(true);
+                  }}
+                  onGoToDemo={() => {
+                    setSidebarTab('paper');
+                    setIsWatchlistOpen(true);
+                  }}
+                  onClose={() => {
+                    setBacktestReport(null);
+                    if (batchJob) setBottomDrawerTab('batch');
+                    else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
+                  }}
+                />
+              ) : null}
+
+              {showPaperMonitor &&
+              paperState &&
+              (bottomDrawerTab === 'paper' || (!backtestReport && !batchJob)) ? (
+                <PaperMonitorPanel
+                  paperState={paperState}
+                  pricePrecision={pricePrecision}
+                  isBusy={isPaperBusy}
+                  onClosePosition={handleClosePaperPosition}
+                  onClearHistory={handleClearPaperHistory}
+                  onDismiss={() => {
+                    setShowPaperMonitor(false);
+                    if (batchJob) setBottomDrawerTab('batch');
+                    else if (backtestReport) setBottomDrawerTab('backtest');
+                  }}
+                />
               ) : null}
             </div>
-          ) : null}
-
-          {batchJob &&
-          (bottomDrawerTab === 'batch' ||
-            (!backtestReport && !(showPaperMonitor && paperState))) ? (
-            <BatchBacktestReportPanel
-              batch={batchJob}
-              onCancel={handleCancelBatchBacktest}
-              onOpenCoinOnChart={handleOpenBatchCoinOnChart}
-              onClose={() => {
-                setBatchJob(null);
-                if (backtestReport) setBottomDrawerTab('backtest');
-                else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
-              }}
-            />
-          ) : null}
-
-          {backtestReport &&
-          (bottomDrawerTab === 'backtest' ||
-            (!batchJob && !(showPaperMonitor && paperState))) ? (
-            <BacktestReportPanel
-              report={backtestReport}
-              pricePrecision={pricePrecision}
-              onAnalyzeWithAi={() => {
-                setAiInitialTab('backtest');
-                setIsAiAssistantOpen(true);
-              }}
-              onGoToDemo={() => {
-                setSidebarTab('paper');
-                setIsWatchlistOpen(true);
-              }}
-              onClose={() => {
-                setBacktestReport(null);
-                if (batchJob) setBottomDrawerTab('batch');
-                else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
-              }}
-            />
-          ) : null}
-
-          {showPaperMonitor &&
-          paperState &&
-          (bottomDrawerTab === 'paper' || (!backtestReport && !batchJob)) ? (
-            <PaperMonitorPanel
-              paperState={paperState}
-              pricePrecision={pricePrecision}
-              isBusy={isPaperBusy}
-              onClosePosition={handleClosePaperPosition}
-              onDismiss={() => {
-                setShowPaperMonitor(false);
-                if (batchJob) setBottomDrawerTab('batch');
-                else if (backtestReport) setBottomDrawerTab('backtest');
-              }}
-            />
           ) : null}
         </div>
 

@@ -1,5 +1,13 @@
 import type { PaperReconciliationResponse, PaperStateResponse } from '@ots/shared';
-import { ChevronDown, ChevronUp, Download, GitCompareArrows, ShieldAlert, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  GitCompareArrows,
+  ShieldAlert,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import { reconcilePaperApi } from '../../services/api/paperApi';
 import { exportTradesCsv } from '../../services/exportUtils';
@@ -9,6 +17,7 @@ interface PaperMonitorPanelProps {
   pricePrecision: number;
   isBusy: boolean;
   onClosePosition: (symbol: string) => void;
+  onClearHistory?: () => void;
   onDismiss: () => void;
 }
 
@@ -29,6 +38,7 @@ export function PaperMonitorPanel({
   pricePrecision,
   isBusy,
   onClosePosition,
+  onClearHistory,
   onDismiss,
 }: PaperMonitorPanelProps) {
   const [tab, setTab] = useState<MonitorTab>('positions');
@@ -50,11 +60,21 @@ export function PaperMonitorPanel({
       .finally(() => setReconciling(false));
   };
 
+  const hasClearableHistory =
+    orders.length > 0 ||
+    trades.length > 0 ||
+    ledger.length > 0 ||
+    riskRejections.length > 0 ||
+    Boolean(reconcileResult) ||
+    Boolean(reconcileError);
+
   return (
     <section
       aria-label="Монитор DEMO-счёта"
       data-testid="paper-monitor-panel"
-      className="glass-panel flex flex-col overflow-hidden rounded-2xl border"
+      className={`glass-panel flex flex-col overflow-hidden rounded-2xl border ${
+        collapsed ? '' : 'min-h-0 flex-1'
+      }`}
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/40 px-3 py-1.5 dark:border-white/10">
@@ -134,6 +154,24 @@ export function PaperMonitorPanel({
             </button>
           ) : null}
 
+          {onClearHistory && hasClearableHistory ? (
+            <button
+              type="button"
+              disabled={isBusy}
+              data-testid="paper-clear-history-btn"
+              onClick={() => {
+                setReconcileResult(null);
+                setReconcileError(null);
+                onClearHistory();
+              }}
+              title="Очистить историю ордеров, сделок, проводок и сообщений (позиции и баланс сохранятся)"
+              className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium text-rose-600 disabled:opacity-50 dark:text-rose-300"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span className="hidden sm:inline">Очистить</span>
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
@@ -155,7 +193,7 @@ export function PaperMonitorPanel({
 
       {/* Body */}
       {!collapsed ? (
-        <div className="max-h-48 overflow-auto p-2.5 text-xs">
+        <div className="min-h-0 flex-1 overflow-auto p-2.5 text-xs">
           {reconcileError ? (
             <div className="mb-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-600 dark:text-rose-300">
               {reconcileError}

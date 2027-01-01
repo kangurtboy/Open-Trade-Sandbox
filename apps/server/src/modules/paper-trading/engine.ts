@@ -367,6 +367,22 @@ export class PaperTradingEngine {
     return this.getState();
   }
 
+  public clearHistory(now = new Date()): PaperStateResponse {
+    const iso = now.toISOString();
+    this.orders = [];
+    this.trades = [];
+    this.ledger = [];
+    this.riskRejections = [];
+    if (this.session) {
+      this.session = {
+        ...this.session,
+        lastError: undefined,
+      };
+    }
+    this.lastUpdatedAt = iso;
+    return this.getState();
+  }
+
   public pauseSession(now = new Date()): PaperStateResponse {
     if (this.session && this.session.status === 'running') {
       this.session = {

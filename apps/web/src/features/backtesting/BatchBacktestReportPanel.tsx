@@ -163,7 +163,7 @@ export function BatchBacktestReportPanel({
   return (
     <section
       data-testid="batch-backtest-report"
-      className="glass-panel flex max-h-[420px] flex-col overflow-hidden rounded-2xl border p-3 text-xs"
+      className="glass-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border p-3 text-xs"
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/30 pb-2 dark:border-white/10">

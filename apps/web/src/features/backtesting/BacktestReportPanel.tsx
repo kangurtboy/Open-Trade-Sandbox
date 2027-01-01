@@ -110,7 +110,9 @@ export function BacktestReportPanel({
     <section
       aria-label="Отчёт бэктестинга"
       data-testid="backtest-report-panel"
-      className="glass-panel flex flex-col overflow-hidden rounded-2xl border"
+      className={`glass-panel flex flex-col overflow-hidden rounded-2xl border ${
+        collapsed ? '' : 'min-h-0 flex-1'
+      }`}
     >
       {/* Header bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/40 px-3.5 py-2 dark:border-white/10">
@@ -241,7 +243,7 @@ export function BacktestReportPanel({
       </div>
 
       {!collapsed ? (
-        <div className={`${expanded ? 'max-h-[420px]' : 'max-h-64'} overflow-y-auto p-3`}>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {report.sampleSizeWarning ? (
             <div className="mb-2.5 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />

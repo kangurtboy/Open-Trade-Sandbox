@@ -236,6 +236,12 @@ export class PaperTradingService {
     return res;
   }
 
+  public clearHistory(): PaperStateResponse {
+    const res = this.engine.clearHistory();
+    this.persist();
+    return res;
+  }
+
   public async tickNow(): Promise<PaperTickResponse> {
     const session = this.engine.getSession();
     if (!session) {

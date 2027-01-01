@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Search,
   Square,
+  Trash2,
   TrendingDown,
   TrendingUp,
   X,
@@ -209,6 +210,17 @@ export function BatchBacktestReportPanel({
           >
             <Download className="h-3.5 w-3.5" />
             <span>{isExporting ? 'Экспорт…' : 'Экспорт для AI (JSON)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            data-testid="batch-clear-btn"
+            title="Очистить результаты мульти-теста"
+            className="glass-control inline-flex items-center gap-1 rounded-xl px-2 py-1 text-[11px] font-medium text-rose-600 dark:text-rose-300"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span className="hidden sm:inline">Очистить</span>
           </button>
 
           <button

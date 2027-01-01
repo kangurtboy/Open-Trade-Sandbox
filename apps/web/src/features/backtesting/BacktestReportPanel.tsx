@@ -7,6 +7,7 @@ import {
   Maximize2,
   Minimize2,
   Sparkles,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -229,6 +230,17 @@ export function BacktestReportPanel({
             className="glass-control rounded-lg p-1 text-slate-600 dark:text-slate-300"
           >
             {collapsed ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            data-testid="backtest-clear-btn"
+            title="Очистить отчёт бэктеста и убрать сделки с графика"
+            className="glass-control inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-medium text-rose-600 dark:text-rose-300"
+          >
+            <Trash2 className="h-3 w-3" />
+            <span className="hidden sm:inline">Очистить</span>
           </button>
 
           <button

@@ -1716,6 +1716,17 @@ export function TerminalPage() {
                   }}
                   onClose={() => {
                     setBacktestReport(null);
+                    setBacktestError(null);
+                    if (
+                      strategyLifecycle !== 'running' &&
+                      strategyLifecycle !== 'paused' &&
+                      paperState?.session?.status !== 'running' &&
+                      paperState?.session?.status !== 'paused'
+                    ) {
+                      setStrategyIntents([]);
+                      setStrategyOverlays([]);
+                      setStrategyPriceLines([]);
+                    }
                     if (batchJob) setBottomDrawerTab('batch');
                     else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
                   }}

@@ -836,10 +836,11 @@ export function TerminalPage() {
     return () => controller.abort();
   }, [selectedStrategyId, strategyParams, strategyLifecycle]);
 
-  // Evaluate strategy whenever running and market/symbol/timeframe/params/candles update
+  // Live chart preview: automatically evaluate strategy overlays & signals whenever
+  // "Показать на графике" is enabled and params/strategy/symbol/timeframe change (debounced 220ms).
   useEffect(() => {
     if (
-      strategyLifecycle !== 'running' ||
+      !showStrategyOnChart ||
       !selectedStrategyId ||
       strategyValidationErrors.length > 0 ||
       candles.length === 0
@@ -847,41 +848,57 @@ export function TerminalPage() {
       return;
     }
 
-    const controller = new AbortController();
-    setIsEvaluatingStrategy(true);
-    setStrategyEvalError(null);
+    // Do not overwrite active backtest trade markers on the exact same chart context
+    if (
+      backtestReport &&
+      backtestReport.snapshot.market === prefs.market &&
+      backtestReport.snapshot.symbol === prefs.symbol &&
+      backtestReport.snapshot.timeframe === prefs.timeframe &&
+      backtestReport.snapshot.strategyId === selectedStrategyId &&
+      JSON.stringify(backtestReport.snapshot.params) === JSON.stringify(strategyParams)
+    ) {
+      return;
+    }
 
-    void evaluateStrategy(
-      {
-        strategyId: selectedStrategyId,
-        market: prefs.market,
-        symbol: prefs.symbol,
-        timeframe: prefs.timeframe,
-        limit: 300,
-        params: strategyParams,
-      },
-      controller.signal,
-    )
-      .then((res) => {
-        setStrategyIntents(res.intents);
-        setStrategyOverlays(res.overlays);
-        setStrategyPriceLines(res.priceLines ?? []);
-        setStrategyVisualContext({
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setIsEvaluatingStrategy(true);
+      setStrategyEvalError(null);
+
+      void evaluateStrategy(
+        {
+          strategyId: selectedStrategyId,
           market: prefs.market,
           symbol: prefs.symbol,
           timeframe: prefs.timeframe,
-        });
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        setStrategyEvalError(err instanceof Error ? err.message : 'Ошибка расчёта стратегии');
-        setStrategyLifecycle('error');
-      })
-      .finally(() => setIsEvaluatingStrategy(false));
+          limit: 300,
+          params: strategyParams,
+        },
+        controller.signal,
+      )
+        .then((res) => {
+          setStrategyIntents(res.intents);
+          setStrategyOverlays(res.overlays);
+          setStrategyPriceLines(res.priceLines ?? []);
+          setStrategyVisualContext({
+            market: prefs.market,
+            symbol: prefs.symbol,
+            timeframe: prefs.timeframe,
+          });
+        })
+        .catch((err: unknown) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          setStrategyEvalError(err instanceof Error ? err.message : 'Ошибка расчёта стратегии');
+        })
+        .finally(() => setIsEvaluatingStrategy(false));
+    }, 220);
 
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [
-    strategyLifecycle,
+    showStrategyOnChart,
     selectedStrategyId,
     strategyParams,
     strategyValidationErrors.length,
@@ -889,6 +906,7 @@ export function TerminalPage() {
     prefs.symbol,
     prefs.timeframe,
     candles.length,
+    backtestReport,
   ]);
 
   const handleSelectStrategy = useCallback((strategy: StrategyDefinitionMeta) => {
@@ -1381,14 +1399,6 @@ export function TerminalPage() {
       .catch(() => {});
   }, []);
 
-  const handleStopStrategy = useCallback(() => {
-    setStrategyLifecycle('stopped');
-    setStrategyIntents([]);
-    setStrategyOverlays([]);
-    setStrategyPriceLines([]);
-    setStrategyEvalError(null);
-  }, []);
-
   const handleToggleFullscreen = useCallback(() => {
     const el = terminalRootRef.current;
     if (!el) return;
@@ -1544,12 +1554,7 @@ export function TerminalPage() {
                     ...(showStrategyOnChart &&
                     strategyVisualContext?.market === prefs.market &&
                     strategyVisualContext?.symbol === prefs.symbol &&
-                    strategyVisualContext?.timeframe === prefs.timeframe &&
-                    (strategyLifecycle === 'running' ||
-                      strategyLifecycle === 'paused' ||
-                      backtestReport !== null ||
-                      paperState?.session?.status === 'running' ||
-                      paperState?.session?.status === 'paused')
+                    strategyVisualContext?.timeframe === prefs.timeframe
                       ? strategyOverlays
                       : []),
                   ]}
@@ -1557,24 +1562,14 @@ export function TerminalPage() {
                     showStrategyOnChart &&
                     strategyVisualContext?.market === prefs.market &&
                     strategyVisualContext?.symbol === prefs.symbol &&
-                    strategyVisualContext?.timeframe === prefs.timeframe &&
-                    (strategyLifecycle === 'running' ||
-                      strategyLifecycle === 'paused' ||
-                      backtestReport !== null ||
-                      paperState?.session?.status === 'running' ||
-                      paperState?.session?.status === 'paused')
+                    strategyVisualContext?.timeframe === prefs.timeframe
                       ? strategyIntents
                       : []
                   }
                   strategyPriceLines={
                     showStrategyOnChart &&
                     strategyVisualContext?.market === prefs.market &&
-                    strategyVisualContext?.symbol === prefs.symbol &&
-                    (strategyLifecycle === 'running' ||
-                      strategyLifecycle === 'paused' ||
-                      backtestReport !== null ||
-                      paperState?.session?.status === 'running' ||
-                      paperState?.session?.status === 'paused')
+                    strategyVisualContext?.symbol === prefs.symbol
                       ? strategyPriceLines
                       : []
                   }
@@ -1874,14 +1869,15 @@ export function TerminalPage() {
             ) : sidebarTab === 'strategies' ? (
               <StrategyPanel
                 strategy={selectedStrategy}
+                strategies={strategies}
                 params={strategyParams}
-                lifecycle={strategyLifecycle}
                 validationErrors={strategyValidationErrors}
                 intents={strategyIntents}
                 showOnChart={showStrategyOnChart}
                 isEvaluating={isEvaluatingStrategy}
                 evalError={strategyEvalError}
                 pricePrecision={pricePrecision}
+                onSelectStrategy={handleSelectStrategy}
                 onOpenPicker={() => setIsStrategyPickerOpen(true)}
                 onOpenLab={() => {
                   setLabInitialDraft(null);
@@ -1891,9 +1887,6 @@ export function TerminalPage() {
                 onChangeParam={handleChangeStrategyParam}
                 onApplyPreset={handleApplyStrategyPreset}
                 onResetDefaults={handleResetStrategyDefaults}
-                onStart={() => setStrategyLifecycle('running')}
-                onPause={() => setStrategyLifecycle('paused')}
-                onStop={handleStopStrategy}
                 onToggleShowOnChart={() => setShowStrategyOnChart((v) => !v)}
               />
             ) : sidebarTab === 'backtest' ? (

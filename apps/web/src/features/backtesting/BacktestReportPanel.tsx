@@ -111,9 +111,7 @@ export function BacktestReportPanel({
     <section
       aria-label="Отчёт бэктестинга"
       data-testid="backtest-report-panel"
-      className={`glass-panel flex flex-col overflow-hidden rounded-2xl border ${
-        collapsed ? '' : 'min-h-0 flex-1'
-      }`}
+      className={`flex flex-col overflow-hidden ${collapsed ? '' : 'min-h-0 flex-1'}`}
     >
       {/* Header bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/40 px-3.5 py-2 dark:border-white/10">

@@ -1610,11 +1610,11 @@ export function TerminalPage() {
             ) : null}
           </div>
 
-          {/* Resizable Bottom Drawer: Single Backtest + Multi-Coin Batch + DEMO Monitor */}
+          {/* Resizable Bottom Drawer: unified glass-panel with tabs INSIDE */}
           {backtestReport || batchJob || (showPaperMonitor && paperState) ? (
             <div
               style={{ height: `${bottomDrawerHeight}px` }}
-              className="relative flex shrink-0 flex-col gap-1"
+              className="glass-panel relative flex shrink-0 flex-col overflow-hidden rounded-2xl border"
               data-testid="resizable-bottom-drawer"
             >
               {/* Invisible edge-only drag zone (zero visual clutter; highlights subtly on hover/drag) */}
@@ -1633,13 +1633,13 @@ export function TerminalPage() {
                     // Ignore
                   }
                 }}
-                className={`absolute -top-1.5 inset-x-3 z-30 h-2.5 cursor-row-resize select-none rounded-full transition-colors ${
-                  isResizingDrawer ? 'bg-sky-500/35' : 'hover:bg-sky-500/20'
+                className={`absolute inset-x-0 top-0 z-30 h-1.5 cursor-row-resize select-none transition-colors ${
+                  isResizingDrawer ? 'bg-sky-500/40' : 'hover:bg-sky-500/25'
                 }`}
               />
 
               {[Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1 ? (
-                <div className="flex shrink-0 flex-wrap items-center gap-1 px-0.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-white/40 px-3 py-1 dark:border-white/10">
                   {batchJob ? (
                     <button
                       type="button"
@@ -1647,7 +1647,7 @@ export function TerminalPage() {
                       className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
                         bottomDrawerTab === 'batch'
                           ? 'glass-active-pill'
-                          : 'glass-control text-sky-700 dark:text-sky-300'
+                          : 'text-sky-700 hover:bg-slate-900/5 dark:text-sky-300 dark:hover:bg-white/10'
                       }`}
                     >
                       Мульти-тест ({batchJob.completedCount}/{batchJob.totalSymbols})
@@ -1660,7 +1660,7 @@ export function TerminalPage() {
                       className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
                         bottomDrawerTab === 'backtest'
                           ? 'glass-active-pill'
-                          : 'glass-control text-slate-600 dark:text-slate-300'
+                          : 'text-slate-600 hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10'
                       }`}
                     >
                       Отчёт бэктеста ({backtestReport.snapshot.symbol})
@@ -1673,7 +1673,7 @@ export function TerminalPage() {
                       className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
                         bottomDrawerTab === 'paper'
                           ? 'glass-active-pill'
-                          : 'glass-control text-amber-700 dark:text-amber-300'
+                          : 'text-amber-700 hover:bg-slate-900/5 dark:text-amber-300 dark:hover:bg-white/10'
                       }`}
                     >
                       DEMO Монитор (${paperState.account.equity.toFixed(2)})

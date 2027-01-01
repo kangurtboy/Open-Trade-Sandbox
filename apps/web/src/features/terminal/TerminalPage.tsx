@@ -290,7 +290,6 @@ export function TerminalPage() {
     }
     return 280;
   });
-  const [isResizingDrawer, setIsResizingDrawer] = useState(false);
 
   // Advanced Terminal state (Phase 5): indicators, split-chart workspace, alerts, compare/sweep modal
   const [workspace, setWorkspace] = useState<WorkspaceLayout>(() => loadWorkspaceLayout());
@@ -1258,7 +1257,6 @@ export function TerminalPage() {
       e.preventDefault();
       const startY = e.clientY;
       const startHeight = bottomDrawerHeight;
-      setIsResizingDrawer(true);
 
       const onMove = (ev: PointerEvent) => {
         const delta = startY - ev.clientY;
@@ -1272,7 +1270,6 @@ export function TerminalPage() {
         const maxH = Math.max(260, Math.floor(window.innerHeight * 0.72));
         const finalH = Math.max(150, Math.min(maxH, Math.round(startHeight + delta)));
         setBottomDrawerHeight(finalH);
-        setIsResizingDrawer(false);
         try {
           window.localStorage.setItem('ots.bottomDrawerHeight', String(finalH));
         } catch {
@@ -1405,7 +1402,7 @@ export function TerminalPage() {
   return (
     <div
       ref={terminalRootRef}
-      className="liquid-backdrop flex h-full w-full flex-col gap-1.5 p-1.5 text-slate-900 dark:text-slate-100"
+      className="liquid-backdrop flex h-full w-full flex-col gap-1 p-1 text-slate-900 dark:text-slate-100"
     >
       <TerminalHeader
         market={prefs.market}
@@ -1477,9 +1474,9 @@ export function TerminalPage() {
         </div>
       ) : null}
 
-      <div className="relative flex min-h-0 flex-1 gap-1.5 overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-hidden">
-          <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 gap-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 overflow-hidden">
+          <div className="flex min-h-0 flex-1 gap-1 overflow-hidden">
             <main className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border">
               <ChartToolbar
                 activeTool={activeTool}
@@ -1617,7 +1614,7 @@ export function TerminalPage() {
               className="glass-panel relative flex shrink-0 flex-col overflow-hidden rounded-2xl border"
               data-testid="resizable-bottom-drawer"
             >
-              {/* Invisible edge-only drag zone (zero visual clutter; highlights subtly on hover/drag) */}
+              {/* Completely invisible edge drag zone — cursor-row-resize indicates resizability */}
               <div
                 role="separator"
                 aria-orientation="horizontal"
@@ -1633,13 +1630,11 @@ export function TerminalPage() {
                     // Ignore
                   }
                 }}
-                className={`absolute inset-x-0 top-0 z-30 h-1.5 cursor-row-resize select-none transition-colors ${
-                  isResizingDrawer ? 'bg-sky-500/40' : 'hover:bg-sky-500/25'
-                }`}
+                className="absolute inset-x-0 top-0 z-30 h-2 cursor-row-resize select-none"
               />
 
               {[Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1 ? (
-                <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-white/40 px-3 py-1 dark:border-white/10">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/40 px-3.5 py-2 dark:border-white/10">
                   {batchJob ? (
                     <button
                       type="button"

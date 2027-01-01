@@ -34,6 +34,7 @@ import {
   cancelBatchBacktestApi,
   fetchBatchBacktestApi,
   fetchMarketSpecs,
+  retryFailedBatchBacktestApi,
   runBacktestApi,
   startBatchBacktestApi,
 } from '../../services/api/backtestApi';
@@ -1068,6 +1069,15 @@ export function TerminalPage() {
       .catch(() => {});
   }, [batchJob]);
 
+  const handleRetryFailedBatchBacktest = useCallback(() => {
+    if (!batchJob) return;
+    void retryFailedBatchBacktestApi(batchJob.id)
+      .then(setBatchJob)
+      .catch((err: unknown) => {
+        setBacktestError(err instanceof Error ? err.message : 'Не удалось повторить упавшие монеты');
+      });
+  }, [batchJob]);
+
   // Poll active multi-coin batch backtest job until completion
   const activeBatchId = batchJob?.id ?? null;
   const activeBatchStatus = batchJob?.status ?? null;
@@ -1753,6 +1763,7 @@ export function TerminalPage() {
                         batch={batchJob}
                         drawerTabs={drawerTabsNode}
                         onCancel={handleCancelBatchBacktest}
+                        onRetryFailed={handleRetryFailedBatchBacktest}
                         onOpenCoinOnChart={handleOpenBatchCoinOnChart}
                         onClose={() => {
                           setBatchJob(null);

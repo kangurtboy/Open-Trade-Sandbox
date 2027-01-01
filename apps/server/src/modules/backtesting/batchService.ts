@@ -19,7 +19,13 @@ import type { StrategyRegistry } from '../strategy-catalog/registry.js';
 import { runBacktest } from './engine.js';
 
 const MAX_BATCH_SYMBOLS = 100;
-const BATCH_CONCURRENCY = 3;
+const BATCH_CONCURRENCY = 2;
+const BATCH_COIN_PACING_MS = 180;
+const BATCH_MAX_COIN_RETRIES = 2;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 const FALLBACK_LIQUID_SYMBOLS = [
   'BTCUSDT',
@@ -319,15 +325,19 @@ export class BatchBacktestService {
     job.updatedAt = new Date().toISOString();
   }
 
-  private async runBatchWorkers(job: BatchBacktestJobState): Promise<void> {
+  private async runBatchWorkers(
+    job: BatchBacktestJobState,
+    onlyIndices?: number[],
+  ): Promise<void> {
     const strategy = this.registry.get(job.strategyId);
     const detailMap = this.coinDetails.get(job.id)!;
-    let nextIdx = 0;
+    const queue = onlyIndices ?? job.results.map((_, i) => i);
+    let cursor = 0;
 
     const worker = async () => {
-      while (nextIdx < job.results.length) {
-        const idx = nextIdx;
-        nextIdx += 1;
+      while (cursor < queue.length) {
+        const idx = queue[cursor]!;
+        cursor += 1;
         const row = job.results[idx]!;
 
         if (this.cancelFlags.has(job.id)) {
@@ -336,81 +346,118 @@ export class BatchBacktestService {
         }
 
         row.status = 'running';
+        row.error = undefined;
         const started = Date.now();
-        try {
-          const [candlesRes, specs] = await Promise.all([
-            this.marketDataService.getCandles({
+
+        let lastErr: unknown = null;
+        let succeeded = false;
+
+        for (let attempt = 0; attempt <= BATCH_MAX_COIN_RETRIES; attempt++) {
+          if (this.cancelFlags.has(job.id)) {
+            row.status = 'cancelled';
+            break;
+          }
+          if (attempt > 0) {
+            await sleep(attempt * 1200);
+          }
+
+          try {
+            const candlesRes = await this.marketDataService.getCandles({
               market: job.market,
               symbol: row.symbol,
               timeframe: job.timeframe,
               limit: job.candleLimit,
-            }),
-            this.marketDataService.getMarketSpecs(job.market, row.symbol),
-          ]);
+            });
 
-          const fundingHistory =
-            job.execution.useExchangeFunding && candlesRes.candles.length > 0
-              ? await this.marketDataService
-                  .getFundingHistory({
-                    market: job.market,
-                    symbol: row.symbol,
-                    startTimeMs: candlesRes.candles[0]!.time * 1000,
-                    endTimeMs: candlesRes.candles[candlesRes.candles.length - 1]!.time * 1000,
-                    limit: 500,
-                  })
-                  .catch(() => [])
-              : [];
+            const specs = await this.marketDataService
+              .getMarketSpecs(job.market, row.symbol)
+              .catch(() => ({
+                fees: {
+                  makerFeeBps: 2,
+                  takerFeeBps: 5,
+                  source: 'Базовая сетка биржи (fallback)',
+                  isPublicBaseTier: true,
+                },
+                tickSize: 0.0001,
+                stepSize: 0.001,
+                minQty: 0.001,
+                minNotional: 5,
+              }));
 
-          const bt = runBacktest({
-            strategy,
-            params: job.params,
-            market: job.market,
-            symbol: row.symbol,
-            timeframe: job.timeframe,
-            candles: candlesRes.candles,
-            fundingHistory,
-            fundingSource:
-              fundingHistory.length > 0
-                ? `История фандинга биржи (${fundingHistory.length} событий)`
-                : 'Без событий фандинга за период',
-            fees: specs.fees,
-            symbolRules: {
-              tickSize: specs.tickSize,
-              stepSize: specs.stepSize,
-              minQty: specs.minQty,
-              minNotional: specs.minNotional,
-            },
-            execution: job.execution,
-          });
+            const fundingHistory =
+              job.execution.useExchangeFunding && candlesRes.candles.length > 0
+                ? await this.marketDataService
+                    .getFundingHistory({
+                      market: job.market,
+                      symbol: row.symbol,
+                      startTimeMs: candlesRes.candles[0]!.time * 1000,
+                      endTimeMs: candlesRes.candles[candlesRes.candles.length - 1]!.time * 1000,
+                      limit: 500,
+                    })
+                    .catch(() => [])
+                : [];
 
-          const usedCandles =
-            job.execution.excludeFormingCandle && candlesRes.candles.length >= 2
-              ? candlesRes.candles.slice(0, -1)
-              : candlesRes.candles;
+            const bt = runBacktest({
+              strategy,
+              params: job.params,
+              market: job.market,
+              symbol: row.symbol,
+              timeframe: job.timeframe,
+              candles: candlesRes.candles,
+              fundingHistory,
+              fundingSource:
+                fundingHistory.length > 0
+                  ? `История фандинга биржи (${fundingHistory.length} событий)`
+                  : 'Без событий фандинга за период',
+              fees: specs.fees,
+              symbolRules: {
+                tickSize: specs.tickSize,
+                stepSize: specs.stepSize,
+                minQty: specs.minQty,
+                minNotional: specs.minNotional,
+              },
+              execution: job.execution,
+            });
 
-          row.status = 'completed';
-          row.fromTime = bt.snapshot.fromTime;
-          row.toTime = bt.snapshot.toTime;
-          row.candlesCount = bt.snapshot.candlesCount;
-          row.marketContext = classifyMarketContext(usedCandles);
-          row.metrics = bt.metrics;
-          row.exitBreakdown = computeExitBreakdown(bt.trades);
-          row.walkForward = bt.walkForward;
-          row.sampleSizeWarning = bt.sampleSizeWarning;
-          row.durationMs = Date.now() - started;
+            const usedCandles =
+              job.execution.excludeFormingCandle && candlesRes.candles.length >= 2
+                ? candlesRes.candles.slice(0, -1)
+                : candlesRes.candles;
 
-          detailMap.set(row.symbol, bt);
-        } catch (err) {
+            row.status = 'completed';
+            row.error = undefined;
+            row.fromTime = bt.snapshot.fromTime;
+            row.toTime = bt.snapshot.toTime;
+            row.candlesCount = bt.snapshot.candlesCount;
+            row.marketContext = classifyMarketContext(usedCandles);
+            row.metrics = bt.metrics;
+            row.exitBreakdown = computeExitBreakdown(bt.trades);
+            row.walkForward = bt.walkForward;
+            row.sampleSizeWarning = bt.sampleSizeWarning;
+            row.durationMs = Date.now() - started;
+
+            detailMap.set(row.symbol, bt);
+            succeeded = true;
+            break;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+
+        if (!succeeded && row.status !== 'cancelled') {
           row.status = 'failed';
-          row.error = err instanceof Error ? err.message : 'Ошибка загрузки/расчёта монеты';
+          row.error = lastErr instanceof Error ? lastErr.message : 'Ошибка загрузки/расчёта монеты';
           row.durationMs = Date.now() - started;
         }
 
         this.recomputeAggregates(job);
+        if (cursor < queue.length && !this.cancelFlags.has(job.id)) {
+          await sleep(BATCH_COIN_PACING_MS);
+        }
       }
     };
 
-    const workers = Array.from({ length: Math.min(BATCH_CONCURRENCY, job.results.length) }, () =>
+    const workers = Array.from({ length: Math.min(BATCH_CONCURRENCY, queue.length) }, () =>
       worker(),
     );
     await Promise.all(workers);
@@ -441,6 +488,31 @@ export class BatchBacktestService {
         // Non-fatal disk persistence warning
       }
     }
+  }
+
+  public retryFailed(id: string): BatchBacktestJobState {
+    const job = this.getJob(id);
+    if (job.status === 'running') {
+      return job;
+    }
+    const retryIndices: number[] = [];
+    for (let i = 0; i < job.results.length; i++) {
+      const r = job.results[i]!;
+      if (r.status === 'failed' || r.status === 'cancelled') {
+        r.status = 'pending';
+        r.error = undefined;
+        retryIndices.push(i);
+      }
+    }
+    if (retryIndices.length === 0) {
+      return job;
+    }
+    this.cancelFlags.delete(id);
+    job.status = 'running';
+    job.completedAt = undefined;
+    this.recomputeAggregates(job);
+    void this.runBatchWorkers(job, retryIndices);
+    return job;
   }
 
   public getJob(id: string): BatchBacktestJobState {

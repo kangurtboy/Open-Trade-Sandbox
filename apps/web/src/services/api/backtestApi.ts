@@ -246,6 +246,33 @@ export async function cancelBatchBacktestApi(batchId: string): Promise<BatchBack
   return data as BatchBacktestJobState;
 }
 
+export async function retryFailedBatchBacktestApi(
+  batchId: string,
+): Promise<BatchBacktestJobState> {
+  const response = await fetch(
+    `${API_BASE}/api/v1/backtests/batch/${encodeURIComponent(batchId)}/retry-failed`,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    },
+  );
+  const data = (await response.json().catch(() => null)) as
+    | BatchBacktestJobState
+    | ApiErrorResponse
+    | null;
+
+  if (!response.ok) {
+    const apiErr = (data as ApiErrorResponse | null)?.error;
+    throw new ApiClientError(
+      apiErr?.code ?? 'HTTP_ERROR',
+      apiErr?.message ?? `Ошибка повтора упавших монет (HTTP ${response.status})`,
+      response.status,
+    );
+  }
+
+  return data as BatchBacktestJobState;
+}
+
 export async function fetchBatchCoinDetailApi(
   batchId: string,
   symbol: string,

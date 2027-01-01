@@ -9,6 +9,7 @@ import {
   ArrowUpDown,
   Download,
   ExternalLink,
+  RefreshCw,
   Search,
   Square,
   Trash2,
@@ -27,6 +28,7 @@ interface BatchBacktestReportPanelProps {
   batch: BatchBacktestJobState;
   drawerTabs?: ReactNode;
   onCancel: () => void;
+  onRetryFailed?: () => void;
   onOpenCoinOnChart: (symbol: string, detail: BacktestResponse) => void;
   onClose: () => void;
 }
@@ -89,6 +91,7 @@ export function BatchBacktestReportPanel({
   batch,
   drawerTabs,
   onCancel,
+  onRetryFailed,
   onOpenCoinOnChart,
   onClose,
 }: BatchBacktestReportPanelProps) {
@@ -200,6 +203,17 @@ export function BatchBacktestReportPanel({
             >
               <Square className="h-3 w-3" />
               <span>Отменить</span>
+            </button>
+          ) : batch.failedCount > 0 && onRetryFailed ? (
+            <button
+              type="button"
+              onClick={onRetryFailed}
+              data-testid="batch-retry-failed-btn"
+              title="Повторно протестировать только монеты с ошибкой (уже готовые сохранятся)"
+              className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Повторить ошибки ({batch.failedCount})</span>
             </button>
           ) : null}
 
@@ -651,8 +665,11 @@ export function BatchBacktestReportPanel({
                         ) : row.status === 'running' ? (
                           <span className="text-[10px] text-sky-500">Расчёт…</span>
                         ) : row.status === 'failed' ? (
-                          <span className="text-[10px] text-rose-500" title={row.error}>
-                            Ошибка
+                          <span
+                            className="inline-block max-w-[160px] truncate text-[10px] text-rose-500"
+                            title={row.error}
+                          >
+                            {row.error ? `Ошибка: ${row.error}` : 'Ошибка сети'}
                           </span>
                         ) : (
                           <span className="text-[10px] text-slate-400">Ожидание</span>

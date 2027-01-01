@@ -393,6 +393,13 @@ export function registerBacktestRoutes(
       return batchService.cancelJob(request.params.id);
     });
 
+    app.post<{ Params: { id: string } }>(
+      '/api/v1/backtests/batch/:id/retry-failed',
+      async (request) => {
+        return batchService.retryFailed(request.params.id);
+      },
+    );
+
     app.get<{ Params: { id: string; symbol: string } }>(
       '/api/v1/backtests/batch/:id/coin/:symbol',
       async (request) => {

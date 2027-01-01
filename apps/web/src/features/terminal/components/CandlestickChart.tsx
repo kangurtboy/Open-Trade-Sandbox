@@ -528,6 +528,12 @@ export function CandlestickChart({
   }, [horizontalLevels, strategyPriceLines]);
 
   // Sync strategy overlay line series (e.g. EMA fast / EMA slow)
+  // Clip overlay points strictly to the loaded candles time window so a deep
+  // 5000-bar backtest overlay never extends the shared timeScale into empty space
+  // before the first chart candle and never shifts logical bar indices off the candles.
+  const firstCandleTime = candles.length > 0 ? candles[0]!.time : null;
+  const lastCandleTime = candles.length > 0 ? candles[candles.length - 1]!.time : null;
+
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -560,14 +566,21 @@ export function CandlestickChart({
         });
       }
 
+      const clippedPoints =
+        firstCandleTime !== null && lastCandleTime !== null
+          ? overlay.points.filter(
+              (pt) => pt.time >= firstCandleTime && pt.time <= lastCandleTime,
+            )
+          : [];
+
       series.setData(
-        overlay.points.map((pt) => ({
+        clippedPoints.map((pt) => ({
           time: pt.time as UTCTimestamp,
           value: pt.value,
         })),
       );
     }
-  }, [strategyOverlays]);
+  }, [strategyOverlays, firstCandleTime, lastCandleTime]);
 
   // Sync Binance-style Liquid Glass B / S circular trade badges on candles
   useEffect(() => {

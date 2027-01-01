@@ -1609,29 +1609,33 @@ export function TerminalPage() {
 
           {/* Resizable Bottom Drawer: unified glass-panel with tabs INSIDE */}
           {backtestReport || batchJob || (showPaperMonitor && paperState) ? (
-            <div
-              style={{ height: `${bottomDrawerHeight}px` }}
-              className="glass-panel relative flex shrink-0 flex-col overflow-hidden rounded-2xl border"
-              data-testid="resizable-bottom-drawer"
-            >
-              {/* Completely invisible edge drag zone — cursor-row-resize indicates resizability */}
+            <>
+              {/* Zero-height centered edge drag zone right on the seam between chart and bottom panel */}
+              <div className="relative z-30 h-0 w-full shrink-0">
+                <div
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Изменить высоту нижней панели"
+                  data-testid="bottom-drawer-resize-handle"
+                  title="Потяните границу вверх/вниз для изменения размера (двойной клик — сброс)"
+                  onPointerDown={handleStartDrawerResize}
+                  onDoubleClick={() => {
+                    setBottomDrawerHeight(280);
+                    try {
+                      window.localStorage.setItem('ots.bottomDrawerHeight', '280');
+                    } catch {
+                      // Ignore
+                    }
+                  }}
+                  className="absolute inset-x-0 -top-1.5 h-3 cursor-row-resize select-none"
+                />
+              </div>
+
               <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Изменить высоту нижней панели"
-                data-testid="bottom-drawer-resize-handle"
-                title="Потяните границу вверх/вниз для изменения размера (двойной клик — сброс)"
-                onPointerDown={handleStartDrawerResize}
-                onDoubleClick={() => {
-                  setBottomDrawerHeight(280);
-                  try {
-                    window.localStorage.setItem('ots.bottomDrawerHeight', '280');
-                  } catch {
-                    // Ignore
-                  }
-                }}
-                className="absolute inset-x-0 top-0 z-30 h-2 cursor-row-resize select-none"
-              />
+                style={{ height: `${bottomDrawerHeight}px` }}
+                className="glass-panel relative flex shrink-0 flex-col overflow-hidden rounded-2xl border"
+                data-testid="resizable-bottom-drawer"
+              >
 
               {[Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1 ? (
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/40 px-3.5 py-2 dark:border-white/10">
@@ -1741,7 +1745,8 @@ export function TerminalPage() {
                   }}
                 />
               ) : null}
-            </div>
+              </div>
+            </>
           ) : null}
         </div>
 

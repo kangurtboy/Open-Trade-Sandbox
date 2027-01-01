@@ -1638,115 +1638,135 @@ export function TerminalPage() {
                 className="glass-panel relative flex shrink-0 flex-col overflow-hidden rounded-2xl border"
                 data-testid="resizable-bottom-drawer"
               >
+                {(() => {
+                  const hasMultiTabs =
+                    [Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1;
+                  const drawerTabsNode = hasMultiTabs ? (
+                    <div className="glass-control mr-1 inline-flex items-center gap-0.5 rounded-xl p-0.5">
+                      {batchJob ? (
+                        <button
+                          type="button"
+                          onClick={() => setBottomDrawerTab('batch')}
+                          className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition-all ${
+                            bottomDrawerTab === 'batch'
+                              ? 'glass-active-pill'
+                              : 'text-sky-700 hover:bg-slate-900/5 dark:text-sky-300 dark:hover:bg-white/10'
+                          }`}
+                        >
+                          Мульти-тест ({batchJob.completedCount}/{batchJob.totalSymbols})
+                        </button>
+                      ) : null}
+                      {backtestReport ? (
+                        <button
+                          type="button"
+                          onClick={() => setBottomDrawerTab('backtest')}
+                          className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition-all ${
+                            bottomDrawerTab === 'backtest'
+                              ? 'glass-active-pill'
+                              : 'text-slate-600 hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10'
+                          }`}
+                        >
+                          Тест ({backtestReport.snapshot.symbol})
+                        </button>
+                      ) : null}
+                      {showPaperMonitor && paperState ? (
+                        <button
+                          type="button"
+                          onClick={() => setBottomDrawerTab('paper')}
+                          className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition-all ${
+                            bottomDrawerTab === 'paper'
+                              ? 'glass-active-pill'
+                              : 'text-amber-700 hover:bg-slate-900/5 dark:text-amber-300 dark:hover:bg-white/10'
+                          }`}
+                        >
+                          DEMO (${paperState.account.equity.toFixed(2)})
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null;
 
-              {[Boolean(backtestReport), Boolean(batchJob), Boolean(showPaperMonitor && paperState)].filter(Boolean).length > 1 ? (
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-white/40 px-3.5 py-2 dark:border-white/10">
-                  {batchJob ? (
-                    <button
-                      type="button"
-                      onClick={() => setBottomDrawerTab('batch')}
-                      className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
-                        bottomDrawerTab === 'batch'
-                          ? 'glass-active-pill'
-                          : 'text-sky-700 hover:bg-slate-900/5 dark:text-sky-300 dark:hover:bg-white/10'
-                      }`}
-                    >
-                      Мульти-тест ({batchJob.completedCount}/{batchJob.totalSymbols})
-                    </button>
-                  ) : null}
-                  {backtestReport ? (
-                    <button
-                      type="button"
-                      onClick={() => setBottomDrawerTab('backtest')}
-                      className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
-                        bottomDrawerTab === 'backtest'
-                          ? 'glass-active-pill'
-                          : 'text-slate-600 hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10'
-                      }`}
-                    >
-                      Отчёт бэктеста ({backtestReport.snapshot.symbol})
-                    </button>
-                  ) : null}
-                  {showPaperMonitor && paperState ? (
-                    <button
-                      type="button"
-                      onClick={() => setBottomDrawerTab('paper')}
-                      className={`rounded-lg px-2.5 py-0.5 text-[10px] font-semibold transition-all ${
-                        bottomDrawerTab === 'paper'
-                          ? 'glass-active-pill'
-                          : 'text-amber-700 hover:bg-slate-900/5 dark:text-amber-300 dark:hover:bg-white/10'
-                      }`}
-                    >
-                      DEMO Монитор (${paperState.account.equity.toFixed(2)})
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
+                  if (
+                    batchJob &&
+                    (bottomDrawerTab === 'batch' ||
+                      (!backtestReport && !(showPaperMonitor && paperState)))
+                  ) {
+                    return (
+                      <BatchBacktestReportPanel
+                        batch={batchJob}
+                        drawerTabs={drawerTabsNode}
+                        onCancel={handleCancelBatchBacktest}
+                        onOpenCoinOnChart={handleOpenBatchCoinOnChart}
+                        onClose={() => {
+                          setBatchJob(null);
+                          if (backtestReport) setBottomDrawerTab('backtest');
+                          else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
+                        }}
+                      />
+                    );
+                  }
 
-              {batchJob &&
-              (bottomDrawerTab === 'batch' ||
-                (!backtestReport && !(showPaperMonitor && paperState))) ? (
-                <BatchBacktestReportPanel
-                  batch={batchJob}
-                  onCancel={handleCancelBatchBacktest}
-                  onOpenCoinOnChart={handleOpenBatchCoinOnChart}
-                  onClose={() => {
-                    setBatchJob(null);
-                    if (backtestReport) setBottomDrawerTab('backtest');
-                    else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
-                  }}
-                />
-              ) : null}
+                  if (
+                    backtestReport &&
+                    (bottomDrawerTab === 'backtest' ||
+                      (!batchJob && !(showPaperMonitor && paperState)))
+                  ) {
+                    return (
+                      <BacktestReportPanel
+                        report={backtestReport}
+                        pricePrecision={pricePrecision}
+                        drawerTabs={drawerTabsNode}
+                        onAnalyzeWithAi={() => {
+                          setAiInitialTab('backtest');
+                          setIsAiAssistantOpen(true);
+                        }}
+                        onGoToDemo={() => {
+                          setSidebarTab('paper');
+                          setIsWatchlistOpen(true);
+                        }}
+                        onClose={() => {
+                          setBacktestReport(null);
+                          setBacktestError(null);
+                          if (
+                            strategyLifecycle !== 'running' &&
+                            strategyLifecycle !== 'paused' &&
+                            paperState?.session?.status !== 'running' &&
+                            paperState?.session?.status !== 'paused'
+                          ) {
+                            setStrategyIntents([]);
+                            setStrategyOverlays([]);
+                            setStrategyPriceLines([]);
+                          }
+                          if (batchJob) setBottomDrawerTab('batch');
+                          else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
+                        }}
+                      />
+                    );
+                  }
 
-              {backtestReport &&
-              (bottomDrawerTab === 'backtest' ||
-                (!batchJob && !(showPaperMonitor && paperState))) ? (
-                <BacktestReportPanel
-                  report={backtestReport}
-                  pricePrecision={pricePrecision}
-                  onAnalyzeWithAi={() => {
-                    setAiInitialTab('backtest');
-                    setIsAiAssistantOpen(true);
-                  }}
-                  onGoToDemo={() => {
-                    setSidebarTab('paper');
-                    setIsWatchlistOpen(true);
-                  }}
-                  onClose={() => {
-                    setBacktestReport(null);
-                    setBacktestError(null);
-                    if (
-                      strategyLifecycle !== 'running' &&
-                      strategyLifecycle !== 'paused' &&
-                      paperState?.session?.status !== 'running' &&
-                      paperState?.session?.status !== 'paused'
-                    ) {
-                      setStrategyIntents([]);
-                      setStrategyOverlays([]);
-                      setStrategyPriceLines([]);
-                    }
-                    if (batchJob) setBottomDrawerTab('batch');
-                    else if (showPaperMonitor && paperState) setBottomDrawerTab('paper');
-                  }}
-                />
-              ) : null}
+                  if (
+                    showPaperMonitor &&
+                    paperState &&
+                    (bottomDrawerTab === 'paper' || (!backtestReport && !batchJob))
+                  ) {
+                    return (
+                      <PaperMonitorPanel
+                        paperState={paperState}
+                        pricePrecision={pricePrecision}
+                        isBusy={isPaperBusy}
+                        drawerTabs={drawerTabsNode}
+                        onClosePosition={handleClosePaperPosition}
+                        onClearHistory={handleClearPaperHistory}
+                        onDismiss={() => {
+                          setShowPaperMonitor(false);
+                          if (batchJob) setBottomDrawerTab('batch');
+                          else if (backtestReport) setBottomDrawerTab('backtest');
+                        }}
+                      />
+                    );
+                  }
 
-              {showPaperMonitor &&
-              paperState &&
-              (bottomDrawerTab === 'paper' || (!backtestReport && !batchJob)) ? (
-                <PaperMonitorPanel
-                  paperState={paperState}
-                  pricePrecision={pricePrecision}
-                  isBusy={isPaperBusy}
-                  onClosePosition={handleClosePaperPosition}
-                  onClearHistory={handleClearPaperHistory}
-                  onDismiss={() => {
-                    setShowPaperMonitor(false);
-                    if (batchJob) setBottomDrawerTab('batch');
-                    else if (backtestReport) setBottomDrawerTab('backtest');
-                  }}
-                />
-              ) : null}
+                  return null;
+                })()}
               </div>
             </>
           ) : null}

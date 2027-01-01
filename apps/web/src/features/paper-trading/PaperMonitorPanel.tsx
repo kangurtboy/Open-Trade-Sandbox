@@ -8,7 +8,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { reconcilePaperApi } from '../../services/api/paperApi';
 import { exportTradesCsv } from '../../services/exportUtils';
 
@@ -16,6 +16,7 @@ interface PaperMonitorPanelProps {
   paperState: PaperStateResponse;
   pricePrecision: number;
   isBusy: boolean;
+  drawerTabs?: ReactNode;
   onClosePosition: (symbol: string) => void;
   onClearHistory?: () => void;
   onDismiss: () => void;
@@ -37,6 +38,7 @@ export function PaperMonitorPanel({
   paperState,
   pricePrecision,
   isBusy,
+  drawerTabs,
   onClosePosition,
   onClearHistory,
   onDismiss,
@@ -77,6 +79,7 @@ export function PaperMonitorPanel({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/40 px-3 py-1.5 dark:border-white/10">
         <div className="flex flex-wrap items-center gap-2">
+          {drawerTabs}
           <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
             DEMO · PAPER
           </span>

@@ -11,12 +11,13 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { exportBacktestReportJson, exportTradesCsv } from '../../services/exportUtils';
 
 interface BacktestReportPanelProps {
   report: BacktestResponse;
   pricePrecision: number;
+  drawerTabs?: ReactNode;
   onAnalyzeWithAi?: () => void;
   onGoToDemo?: () => void;
   onClose: () => void;
@@ -95,6 +96,7 @@ function EquityCurveSvg({
 export function BacktestReportPanel({
   report,
   pricePrecision,
+  drawerTabs,
   onAnalyzeWithAi,
   onGoToDemo,
   onClose,
@@ -114,8 +116,9 @@ export function BacktestReportPanel({
       className={`flex flex-col overflow-hidden ${collapsed ? '' : 'min-h-0 flex-1'}`}
     >
       {/* Header bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/40 px-3.5 py-2 dark:border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/40 px-3 py-1.5 dark:border-white/10">
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          {drawerTabs}
           <span className="font-semibold text-slate-900 dark:text-white">
             Отчёт бэктеста: {snapshot.strategyId}
           </span>

@@ -16,7 +16,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { GlassSelect } from '../../components/GlassSelect';
 import {
   downloadBatchAiExportJson,
@@ -25,6 +25,7 @@ import {
 
 interface BatchBacktestReportPanelProps {
   batch: BatchBacktestJobState;
+  drawerTabs?: ReactNode;
   onCancel: () => void;
   onOpenCoinOnChart: (symbol: string, detail: BacktestResponse) => void;
   onClose: () => void;
@@ -86,6 +87,7 @@ function MiniEquitySparkline({ detail }: { detail: BacktestResponse }) {
 
 export function BatchBacktestReportPanel({
   batch,
+  drawerTabs,
   onCancel,
   onOpenCoinOnChart,
   onClose,
@@ -169,6 +171,7 @@ export function BatchBacktestReportPanel({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/30 pb-2 dark:border-white/10">
         <div className="flex flex-wrap items-center gap-2">
+          {drawerTabs}
           <span className="font-bold text-slate-900 dark:text-white">
             Мульти-тест: {batch.strategyName}
           </span>

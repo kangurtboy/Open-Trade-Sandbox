@@ -184,6 +184,11 @@ export function TerminalPage() {
   const [symbolsError, setSymbolsError] = useState<string | null>(null);
 
   const [candles, setCandles] = useState<Candle[]>([]);
+  const [isLoadingMoreHistory, setIsLoadingMoreHistory] = useState(false);
+  const [hasMoreHistory, setHasMoreHistory] = useState(true);
+  const isLoadingMoreHistoryRef = useRef(false);
+  const earliestCandleTimeRef = useRef<number | null>(null);
+  earliestCandleTimeRef.current = candles.length > 0 ? candles[0]!.time : null;
   const [status, setStatus] = useState<ConnectionStatus>('loading');
   const [isWsLive, setIsWsLive] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -548,8 +553,8 @@ export function TerminalPage() {
           for (const c of prev) byTime.set(c.time, c);
           for (const c of res.candles) byTime.set(c.time, c);
           const merged = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
-          const trimmed = merged.length > 500 ? merged.slice(merged.length - 500) : merged;
-          void saveCachedCandles(prefs.market, prefs.symbol, prefs.timeframe, trimmed);
+          const trimmed = merged.length > 5000 ? merged.slice(merged.length - 5000) : merged;
+          void saveCachedCandles(prefs.market, prefs.symbol, prefs.timeframe, trimmed.slice(-500));
           return trimmed;
         });
 
@@ -583,14 +588,68 @@ export function TerminalPage() {
     [prefs.market, prefs.symbol, prefs.timeframe, isBrowserOnline],
   );
 
+  const handleLoadMoreHistory = useCallback(() => {
+    if (!isBrowserOnline || isLoadingMoreHistoryRef.current) return;
+    const earliestTime = earliestCandleTimeRef.current;
+    if (!earliestTime) return;
+
+    const targetMarket = prefs.market;
+    const targetSymbol = prefs.symbol;
+    const targetTimeframe = prefs.timeframe;
+
+    isLoadingMoreHistoryRef.current = true;
+    setIsLoadingMoreHistory(true);
+
+    void fetchCandles({
+      market: targetMarket,
+      symbol: targetSymbol,
+      timeframe: targetTimeframe,
+      limit: 500,
+      endTimeMs: earliestTime * 1000 - 1,
+    })
+      .then((res) => {
+        // Ignore stale response if user switched symbol/timeframe mid-flight
+        if (
+          earliestCandleTimeRef.current === null ||
+          res.symbol !== targetSymbol ||
+          res.timeframe !== targetTimeframe
+        ) {
+          return;
+        }
+        const older = res.candles.filter((c) => c.time < earliestTime);
+        if (older.length < 5) {
+          setHasMoreHistory(false);
+        }
+        if (older.length === 0) return;
+
+        setCandles((prev) => {
+          const byTime = new Map<number, Candle>();
+          for (const c of older) byTime.set(c.time, c);
+          for (const c of prev) byTime.set(c.time, c);
+          const merged = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+          return merged.length > 5000 ? merged.slice(merged.length - 5000) : merged;
+        });
+      })
+      .catch(() => {
+        // Non-fatal: user can drag left again to retry
+      })
+      .finally(() => {
+        isLoadingMoreHistoryRef.current = false;
+        setIsLoadingMoreHistory(false);
+      });
+  }, [isBrowserOnline, prefs.market, prefs.symbol, prefs.timeframe]);
+
   // Hydrate from IndexedDB cache, fetch history once, subscribe to LIVE WebSocket stream, and run gentle fallback sync
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
     consecutiveBgFailuresRef.current = 0;
     candlesLengthRef.current = 0;
+    isLoadingMoreHistoryRef.current = false;
 
     setCandles([]);
+    setIsLoadingMoreHistory(false);
+    setHasMoreHistory(true);
     setIsWsLive(false);
     setErrorMessage(null);
     setStatus(isBrowserOnline ? 'loading' : 'offline');
@@ -632,7 +691,7 @@ export function TerminalPage() {
           }
           if (liveCandle.time > last.time) {
             const next = [...prev, liveCandle];
-            return next.length > 500 ? next.slice(next.length - 500) : next;
+            return next.length > 5000 ? next.slice(next.length - 5000) : next;
           }
           return prev;
         });
@@ -1461,6 +1520,9 @@ export function TerminalPage() {
                       : []
                   }
                   fitTrigger={fitTrigger}
+                  isLoadingMoreHistory={isLoadingMoreHistory}
+                  hasMoreHistory={hasMoreHistory}
+                  onLoadMoreHistory={handleLoadMoreHistory}
                   onAddHorizontalLevel={handleAddHorizontalLevel}
                   onMeasureChange={setMeasureSummary}
                 />

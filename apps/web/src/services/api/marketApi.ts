@@ -259,11 +259,12 @@ async function fetchCandlesDirectBrowser(params: {
   symbol: string;
   timeframe: Timeframe;
   limit: number;
+  endTimeMs?: number;
   signal?: AbortSignal;
 }): Promise<CandlesResponse> {
   const sym = params.symbol.trim().toUpperCase();
   const collected = new Map<number, Candle>();
-  let cursorEndTimeMs: number | undefined;
+  let cursorEndTimeMs: number | undefined = params.endTimeMs;
   const maxPages = Math.min(5, Math.ceil(params.limit / 1000));
 
   for (let page = 0; page < maxPages && collected.size < params.limit; page++) {
@@ -558,6 +559,7 @@ export async function fetchCandles(params: {
   symbol: string;
   timeframe: Timeframe;
   limit?: number;
+  endTimeMs?: number;
   signal?: AbortSignal;
 }): Promise<CandlesResponse> {
   const limit = params.limit ?? 300;
@@ -567,6 +569,9 @@ export async function fetchCandles(params: {
     timeframe: params.timeframe,
     limit: String(limit),
   });
+  if (params.endTimeMs !== undefined) {
+    query.set('endTime', String(Math.floor(params.endTimeMs)));
+  }
 
   if (isJsdomEnv()) {
     return requestJson<CandlesResponse>(`/api/v1/candles?${query.toString()}`, {
@@ -612,6 +617,7 @@ export async function fetchCandles(params: {
           symbol: params.symbol,
           timeframe: params.timeframe,
           limit,
+          endTimeMs: params.endTimeMs,
           signal: directCtrl.signal,
         })
           .then((directRes) => {

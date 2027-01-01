@@ -15,6 +15,7 @@ import {
   type MouseEventParams,
   type UTCTimestamp,
 } from 'lightweight-charts';
+import { ChevronsRight, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChartSettings, DrawingTool, HorizontalLevel, ResolvedTheme } from '../types';
 
@@ -29,6 +30,9 @@ interface CandlestickChartProps {
   strategyIntents?: StrategyIntent[];
   strategyPriceLines?: StrategyPriceLine[];
   fitTrigger: number;
+  isLoadingMoreHistory?: boolean;
+  hasMoreHistory?: boolean;
+  onLoadMoreHistory?: () => void;
   onAddHorizontalLevel: (price: number) => void;
   onMeasureChange: (summary: string | null) => void;
 }
@@ -79,6 +83,9 @@ export function CandlestickChart({
   strategyIntents = [],
   strategyPriceLines = [],
   fitTrigger,
+  isLoadingMoreHistory = false,
+  hasMoreHistory = true,
+  onLoadMoreHistory,
   onAddHorizontalLevel,
   onMeasureChange,
 }: CandlestickChartProps) {
@@ -103,8 +110,16 @@ export function CandlestickChart({
   const [cursorInfo, setCursorInfo] = useState<CursorPriceInfo | null>(null);
   const [badges, setBadges] = useState<PositionedBadge[]>([]);
   const [seriesEpoch, setSeriesEpoch] = useState(0);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const intentsRef = useRef<StrategyIntent[]>(strategyIntents);
   intentsRef.current = strategyIntents;
+  const onLoadMoreRef = useRef(onLoadMoreHistory);
+  onLoadMoreRef.current = onLoadMoreHistory;
+  const isLoadingMoreRef = useRef(isLoadingMoreHistory);
+  isLoadingMoreRef.current = isLoadingMoreHistory;
+  const hasMoreRef = useRef(hasMoreHistory);
+  hasMoreRef.current = hasMoreHistory;
+  const lastLoadMoreTriggerAtRef = useRef<number>(0);
 
   activeToolRef.current = activeTool;
   precisionRef.current = pricePrecision;
@@ -295,7 +310,33 @@ export function CandlestickChart({
 
     chart.subscribeCrosshairMove(handleCrosshairMove);
     chart.subscribeClick(handleClick);
-    const handleRangeChange = () => recomputeBadges();
+    const handleRangeChange = () => {
+      recomputeBadges();
+      const ts = chart.timeScale();
+      const range =
+        typeof ts.getVisibleLogicalRange === 'function' ? ts.getVisibleLogicalRange() : null;
+      const len = candlesByTimeRef.current.size;
+      if (!range || len === 0) {
+        setShowJumpToLatest(false);
+        return;
+      }
+
+      // Show "Jump to Latest" button whenever user scrolled left away from the live candle
+      setShowJumpToLatest(range.to < len - 6);
+
+      // Infinite scroll left: load older historical candles when approaching left edge
+      if (
+        range.from < 20 &&
+        len >= 30 &&
+        hasMoreRef.current &&
+        !isLoadingMoreRef.current &&
+        onLoadMoreRef.current &&
+        Date.now() - lastLoadMoreTriggerAtRef.current > 800
+      ) {
+        lastLoadMoreTriggerAtRef.current = Date.now();
+        onLoadMoreRef.current();
+      }
+    };
     chart.timeScale().subscribeVisibleLogicalRangeChange(handleRangeChange);
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -474,10 +515,36 @@ export function CandlestickChart({
           : hexToRgba(settings.downColor, 0.35),
     }));
 
+    // Detect seamless left-prepend (Infinite Scroll loading older history):
+    // preserve exact viewport position shifted by the number of prepended candles.
+    const isPrependHistory =
+      prevSig !== null && firstTime < prevSig.firstTime && lastTime >= prevSig.lastTime;
+    const prevVisibleRange =
+      isPrependHistory && typeof chartRef.current?.timeScale().getVisibleLogicalRange === 'function'
+        ? chartRef.current.timeScale().getVisibleLogicalRange()
+        : null;
+    const addedLeftCount = isPrependHistory
+      ? candles.findIndex((c) => c.time === prevSig.firstTime)
+      : -1;
+
     candlesByTimeRef.current = lookup;
     prevCandlesSigRef.current = { firstTime, lastTime, len: candles.length };
     candleSeries.setData(candleData);
     volumeSeries.setData(volumeData);
+
+    if (isPrependHistory && prevVisibleRange && addedLeftCount > 0) {
+      const shiftedFrom = prevVisibleRange.from + addedLeftCount;
+      const shiftedTo = prevVisibleRange.to + addedLeftCount;
+      const raf = window.requestAnimationFrame(() => {
+        const ts = chartRef.current?.timeScale();
+        if (ts && typeof ts.setVisibleLogicalRange === 'function') {
+          ts.setVisibleLogicalRange({ from: shiftedFrom, to: shiftedTo });
+        }
+        recomputeBadges();
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+
     const visibleBars = Math.min(candles.length, 120);
     const fromIdx = Math.max(0, candles.length - visibleBars);
     const toIdx = Math.max(fromIdx + 35, candles.length + 4);
@@ -488,6 +555,7 @@ export function CandlestickChart({
       } else {
         ts?.fitContent();
       }
+      setShowJumpToLatest(false);
       recomputeBadges();
     });
     return () => window.cancelAnimationFrame(raf);
@@ -612,6 +680,25 @@ export function CandlestickChart({
       return () => window.cancelAnimationFrame(raf);
     }
   }, [fitTrigger, recomputeBadges]);
+
+  const handleJumpToLatest = useCallback(() => {
+    const ts = chartRef.current?.timeScale();
+    const len = candlesByTimeRef.current.size;
+    if (!ts || len === 0) return;
+
+    const current =
+      typeof ts.getVisibleLogicalRange === 'function' ? ts.getVisibleLogicalRange() : null;
+    const width = current ? Math.max(30, Math.min(250, current.to - current.from)) : Math.min(len, 120);
+    const toIdx = len + 5;
+    const fromIdx = Math.max(0, toIdx - width);
+    if (typeof ts.setVisibleLogicalRange === 'function') {
+      ts.setVisibleLogicalRange({ from: fromIdx, to: toIdx });
+    } else if (typeof ts.scrollToRealTime === 'function') {
+      ts.scrollToRealTime();
+    }
+    setShowJumpToLatest(false);
+    window.requestAnimationFrame(() => recomputeBadges());
+  }, [recomputeBadges]);
 
   const latest = candles[candles.length - 1];
   const legend = hovered ?? (latest ? latest : null);
@@ -785,6 +872,31 @@ export function CandlestickChart({
         data-testid="candlestick-chart"
         data-candle-count={candles.length}
       />
+
+      {/* Infinite-scroll left history loading pill */}
+      {isLoadingMoreHistory ? (
+        <div
+          data-testid="chart-loading-history"
+          className="glass-panel pointer-events-none absolute left-3 top-12 z-20 inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200"
+        >
+          <Loader2 className="h-3 w-3 animate-spin text-sky-500" />
+          <span>Загрузка истории…</span>
+        </div>
+      ) : null}
+
+      {/* Exchange-style Jump-to-Latest Candle floating button (bottom-right) */}
+      {showJumpToLatest ? (
+        <button
+          type="button"
+          onClick={handleJumpToLatest}
+          data-testid="chart-jump-latest-btn"
+          title="Перейти к последней свече"
+          aria-label="Перейти к последней свече"
+          className="glass-panel absolute bottom-10 right-[76px] z-20 flex h-9 w-9 items-center justify-center rounded-full border text-slate-700 shadow-lg transition-transform hover:scale-105 hover:text-slate-950 active:scale-95 dark:text-slate-200 dark:hover:text-white"
+        >
+          <ChevronsRight className="h-4 w-4" />
+        </button>
+      ) : null}
     </div>
   );
 }

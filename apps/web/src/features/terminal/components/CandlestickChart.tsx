@@ -756,42 +756,6 @@ export function CandlestickChart({
         </div>
       ) : null}
 
-      {/* Floating Liquid Glass cursor tooltip with price & % from current */}
-      {cursorInfo ? (() => {
-        const flipX = cursorInfo.x > cursorInfo.width - 170;
-        const flipY = cursorInfo.y > cursorInfo.height - 68;
-        const left = flipX ? Math.max(8, cursorInfo.x - 14) : cursorInfo.x + 14;
-        const top = flipY ? Math.max(8, cursorInfo.y - 14) : cursorInfo.y + 16;
-        const translate = `${flipX ? '-100%' : '0%'}, ${flipY ? '-100%' : '0%'}`;
-        const positive = cursorInfo.pctFromCurrent >= 0;
-
-        return (
-          <div
-            className="glass-modal pointer-events-none absolute z-20 flex items-center gap-2 rounded-xl px-2.5 py-1 font-mono text-[11px]"
-            style={{
-              left: `${left}px`,
-              top: `${top}px`,
-              transform: `translate(${translate})`,
-            }}
-            data-testid="cursor-pct-badge"
-          >
-            <span className="text-slate-600 dark:text-slate-300">
-              {cursorInfo.price.toFixed(decimals)}
-            </span>
-            <span
-              className={`font-semibold ${
-                positive
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-rose-600 dark:text-rose-400'
-              }`}
-            >
-              {positive ? '+' : ''}
-              {cursorInfo.pctFromCurrent.toFixed(2)}%
-            </span>
-          </div>
-        );
-      })() : null}
-
       {/* Binance-style crisp pointed B / S trade pins */}
       {badges.length > 0 ? (
         <div

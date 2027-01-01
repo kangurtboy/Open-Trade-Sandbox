@@ -19,6 +19,7 @@ import { GlassSelect } from '../../components/GlassSelect';
 
 interface PaperTradingPanelProps {
   strategy: StrategyDefinitionMeta | null;
+  strategies?: StrategyDefinitionMeta[];
   symbol: string;
   marketLabel: string;
   timeframe: string;
@@ -29,6 +30,7 @@ interface PaperTradingPanelProps {
   isBusy: boolean;
   error: string | null;
   hasValidationErrors: boolean;
+  onSelectStrategy?: (strategy: StrategyDefinitionMeta) => void;
   onChangeConfig: (next: BacktestExecutionConfig) => void;
   onChangeStopBehavior: (next: PaperStopBehavior) => void;
   onStart: () => void;
@@ -41,6 +43,7 @@ interface PaperTradingPanelProps {
 
 export function PaperTradingPanel({
   strategy,
+  strategies = [],
   symbol,
   marketLabel,
   timeframe,
@@ -51,6 +54,7 @@ export function PaperTradingPanel({
   isBusy,
   error,
   hasValidationErrors,
+  onSelectStrategy,
   onChangeConfig,
   onChangeStopBehavior,
   onStart,
@@ -148,19 +152,38 @@ export function PaperTradingPanel({
         </div>
       ) : null}
 
-      {/* Strategy & Market Context */}
-      <div className="glass-control mt-2.5 rounded-xl p-2.5">
+      {/* Strategy & Market Context with inline selector */}
+      <div className="glass-control mt-2.5 rounded-xl p-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-slate-900 dark:text-white">
-            {session && isActive
-              ? session.strategyName
-              : (strategy?.name ?? 'Выберите стратегию')}
-          </span>
-          <span className="font-mono text-[10px] text-slate-500">
+          {!isActive && strategies.length > 0 && onSelectStrategy ? (
+            <div className="min-w-0 flex-1">
+              <GlassSelect
+                value={strategy?.id ?? ''}
+                onChange={(id) => {
+                  const found = strategies.find((s) => s.id === id);
+                  if (found) onSelectStrategy(found);
+                }}
+                options={strategies.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                }))}
+                placeholder="Выберите стратегию"
+                disabled={isBusy}
+                className="w-full rounded-lg font-semibold"
+              />
+            </div>
+          ) : (
+            <span className="font-semibold text-slate-900 dark:text-white">
+              {session && isActive
+                ? session.strategyName
+                : (strategy?.name ?? 'Выберите стратегию')}
+            </span>
+          )}
+          <span className="shrink-0 font-mono text-[10px] text-slate-500">
             {session && isActive ? session.timeframe : timeframe}
           </span>
         </div>
-        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="mt-1 px-0.5 text-[11px] text-slate-500 dark:text-slate-400">
           {session && isActive ? `${session.symbol} · ${session.market}` : `${symbol} · ${marketLabel}`}
         </div>
         <div className="mt-1 font-mono text-[10px] text-slate-400">

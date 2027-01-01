@@ -1421,6 +1421,8 @@ export function TerminalPage() {
         paperEquity={paperState?.account?.equity ?? null}
         activeAlertsCount={priceAlerts.filter((a) => !a.triggered).length}
         killSwitchEngaged={killSwitchEngaged}
+        activeStrategyName={selectedStrategy?.name ?? null}
+        onOpenStrategyPicker={() => setIsStrategyPickerOpen(true)}
         onOpenMarketSelector={() => {
           setSelectorMarket(prefs.market);
           setIsMarketSelectorOpen(true);
@@ -1877,6 +1879,7 @@ export function TerminalPage() {
             ) : sidebarTab === 'backtest' ? (
               <BacktestPanel
                 strategy={selectedStrategy}
+                strategies={strategies}
                 symbol={prefs.symbol}
                 marketLabel={marketLabel}
                 timeframe={prefs.timeframe}
@@ -1892,6 +1895,7 @@ export function TerminalPage() {
                 watchlistSymbols={watchlist
                   .filter((w) => w.market === prefs.market)
                   .map((w) => w.symbol)}
+                onSelectStrategy={handleSelectStrategy}
                 onChangeLimit={setBacktestLimit}
                 onChangeConfig={setBacktestConfig}
                 onRun={handleRunBacktest}
@@ -1901,6 +1905,7 @@ export function TerminalPage() {
             ) : (
               <PaperTradingPanel
                 strategy={selectedStrategy}
+                strategies={strategies}
                 symbol={prefs.symbol}
                 marketLabel={marketLabel}
                 timeframe={prefs.timeframe}
@@ -1911,6 +1916,7 @@ export function TerminalPage() {
                 isBusy={isPaperBusy}
                 error={paperError}
                 hasValidationErrors={strategyValidationErrors.length > 0}
+                onSelectStrategy={handleSelectStrategy}
                 onChangeConfig={setBacktestConfig}
                 onChangeStopBehavior={setPaperStopBehavior}
                 onStart={handleStartPaper}

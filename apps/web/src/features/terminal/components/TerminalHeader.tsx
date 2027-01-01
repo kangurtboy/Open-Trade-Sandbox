@@ -1,5 +1,6 @@
 import type { MarketId, Timeframe } from '@ots/shared';
 import {
+  Activity,
   Bell,
   ChevronDown,
   Maximize,
@@ -31,6 +32,8 @@ interface TerminalHeaderProps {
   paperEquity?: number | null;
   activeAlertsCount?: number;
   killSwitchEngaged?: boolean;
+  activeStrategyName?: string | null;
+  onOpenStrategyPicker?: () => void;
   onOpenMarketSelector: () => void;
   onToggleFavorite: () => void;
   onChangeTimeframe: (tf: Timeframe) => void;
@@ -61,6 +64,8 @@ export function TerminalHeader({
   paperEquity,
   activeAlertsCount = 0,
   killSwitchEngaged = false,
+  activeStrategyName = null,
+  onOpenStrategyPicker,
   onOpenMarketSelector,
   onToggleFavorite,
   onChangeTimeframe,
@@ -131,6 +136,23 @@ export function TerminalHeader({
         ) : null}
 
         <TimeframeSelector value={timeframe} onChange={onChangeTimeframe} />
+
+        {/* Global Strategy Selector (accessible from any tab) */}
+        {onOpenStrategyPicker ? (
+          <button
+            type="button"
+            onClick={onOpenStrategyPicker}
+            data-testid="header-strategy-selector"
+            title="Выбрать торговую стратегию"
+            className="glass-control hidden items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left md:inline-flex"
+          >
+            <Activity className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+            <span className="max-w-[140px] truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+              {activeStrategyName ?? 'Стратегия'}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          </button>
+        ) : null}
       </div>
 
       <div className="flex items-center gap-1.5">

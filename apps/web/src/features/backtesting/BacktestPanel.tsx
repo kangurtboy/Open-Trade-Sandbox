@@ -12,6 +12,7 @@ export type BacktestCoinMode = 'single' | 'selected' | 'random';
 
 interface BacktestPanelProps {
   strategy: StrategyDefinitionMeta | null;
+  strategies?: StrategyDefinitionMeta[];
   symbol: string;
   marketLabel: string;
   timeframe: string;
@@ -25,6 +26,7 @@ interface BacktestPanelProps {
   hasValidationErrors: boolean;
   availableSymbols?: SymbolInfo[];
   watchlistSymbols?: string[];
+  onSelectStrategy?: (strategy: StrategyDefinitionMeta) => void;
   onChangeLimit: (limit: number) => void;
   onChangeConfig: (next: BacktestExecutionConfig) => void;
   onRun: () => void;
@@ -34,6 +36,7 @@ interface BacktestPanelProps {
 
 export function BacktestPanel({
   strategy,
+  strategies = [],
   symbol,
   marketLabel,
   timeframe,
@@ -47,6 +50,7 @@ export function BacktestPanel({
   hasValidationErrors,
   availableSymbols = [],
   watchlistSymbols = [],
+  onSelectStrategy,
   onChangeLimit,
   onChangeConfig,
   onRun,
@@ -150,15 +154,34 @@ export function BacktestPanel({
 
   return (
     <div className="flex flex-1 flex-col overflow-y-auto p-2.5 text-xs">
-      {/* Context summary */}
-      <div className="glass-control rounded-xl p-2.5">
+      {/* Context summary with inline strategy selector */}
+      <div className="glass-control rounded-xl p-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-slate-900 dark:text-white">
-            {strategy?.name ?? 'Выберите стратегию'}
-          </span>
-          <span className="font-mono text-[10px] text-slate-500">{timeframe}</span>
+          {strategies.length > 0 && onSelectStrategy ? (
+            <div className="min-w-0 flex-1">
+              <GlassSelect
+                value={strategy?.id ?? ''}
+                onChange={(id) => {
+                  const found = strategies.find((s) => s.id === id);
+                  if (found) onSelectStrategy(found);
+                }}
+                options={strategies.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                }))}
+                placeholder="Выберите стратегию"
+                disabled={busy}
+                className="w-full rounded-lg font-semibold"
+              />
+            </div>
+          ) : (
+            <span className="font-semibold text-slate-900 dark:text-white">
+              {strategy?.name ?? 'Выберите стратегию'}
+            </span>
+          )}
+          <span className="shrink-0 font-mono text-[10px] text-slate-500">{timeframe}</span>
         </div>
-        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="mt-1 px-0.5 text-[11px] text-slate-500 dark:text-slate-400">
           {coinMode === 'single'
             ? `${symbol} · ${marketLabel}`
             : coinMode === 'selected'

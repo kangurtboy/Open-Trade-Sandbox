@@ -147,6 +147,33 @@ function getSystemTheme(): ResolvedTheme {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+function tradesToChartIntents(report: BacktestResponse): StrategyIntent[] {
+  const result: StrategyIntent[] = [];
+  for (const t of report.trades) {
+    result.push({
+      id: `${t.id}-in`,
+      strategyId: report.snapshot.strategyId,
+      strategyVersion: report.snapshot.strategyVersion,
+      side: t.side,
+      action: t.side === 'LONG' ? 'ENTER_LONG' : 'ENTER_SHORT',
+      candleTime: t.entryTime,
+      price: t.entryPrice,
+      reason: t.entryReason,
+    });
+    result.push({
+      id: `${t.id}-out`,
+      strategyId: report.snapshot.strategyId,
+      strategyVersion: report.snapshot.strategyVersion,
+      side: t.side,
+      action: t.side === 'LONG' ? 'EXIT_LONG' : 'EXIT_SHORT',
+      candleTime: t.exitTime,
+      price: t.exitPrice,
+      reason: `${t.exitReason} (${t.netPnl >= 0 ? '+' : ''}$${t.netPnl.toFixed(2)})`,
+    });
+  }
+  return result;
+}
+
 export function TerminalPage() {
   const [prefs, setPrefs] = useState<TerminalPreferences>(() => loadPreferences());
   const [initialSessionUi] = useState(() => loadActiveSessionUi());
@@ -191,8 +218,8 @@ export function TerminalPage() {
   const [strategyValidationErrors, setStrategyValidationErrors] = useState<
     StrategyValidationError[]
   >([]);
-  const [strategyIntents, setStrategyIntents] = useState<StrategyIntent[]>(
-    () => initialSessionUi?.backtestReport?.intents ?? [],
+  const [strategyIntents, setStrategyIntents] = useState<StrategyIntent[]>(() =>
+    initialSessionUi?.backtestReport ? tradesToChartIntents(initialSessionUi.backtestReport) : [],
   );
   const [strategyOverlays, setStrategyOverlays] = useState<StrategyOverlaySeries[]>(
     () => initialSessionUi?.backtestReport?.overlays ?? [],
@@ -858,7 +885,7 @@ export function TerminalPage() {
         setBacktestReport(res);
         setBottomDrawerTab('backtest');
         setStrategyOverlays(res.overlays);
-        setStrategyIntents(res.intents);
+        setStrategyIntents(tradesToChartIntents(res));
         setStrategyPriceLines(res.priceLines);
         setStrategyVisualContext({
           market: res.snapshot.market,
@@ -866,6 +893,26 @@ export function TerminalPage() {
           timeframe: res.snapshot.timeframe,
         });
         setShowStrategyOnChart(true);
+
+        // Expand chart history to match backtest depth (up to 1500 bars for 60fps) and re-frame cleanly
+        const desiredChartBars = Math.min(Math.max(300, backtestLimit), 1500);
+        if (desiredChartBars > candlesLengthRef.current) {
+          void fetchCandles({
+            market: res.snapshot.market,
+            symbol: res.snapshot.symbol,
+            timeframe: res.snapshot.timeframe,
+            limit: desiredChartBars,
+          })
+            .then((cRes) => {
+              if (cRes.candles.length > 0) {
+                setCandles(cRes.candles);
+              }
+            })
+            .catch(() => {})
+            .finally(() => setFitTrigger((n) => n + 1));
+        } else {
+          setFitTrigger((n) => n + 1);
+        }
       })
       .catch((err: unknown) => {
         setBacktestError(err instanceof Error ? err.message : 'Ошибка выполнения бэктеста');
@@ -949,7 +996,7 @@ export function TerminalPage() {
       setPrefs((prev) => ({ ...prev, symbol }));
       setBacktestReport(detail);
       setStrategyOverlays(detail.overlays);
-      setStrategyIntents(detail.intents);
+      setStrategyIntents(tradesToChartIntents(detail));
       setStrategyPriceLines(detail.priceLines);
       setStrategyVisualContext({
         market: detail.snapshot.market,
@@ -957,6 +1004,7 @@ export function TerminalPage() {
         timeframe: detail.snapshot.timeframe,
       });
       setShowStrategyOnChart(true);
+      setFitTrigger((n) => n + 1);
     },
     [],
   );

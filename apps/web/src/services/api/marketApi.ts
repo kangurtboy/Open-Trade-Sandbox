@@ -602,10 +602,18 @@ export async function fetchCandles(params: {
       if (limit >= 50 && res.candles.length < 5) {
         throw new Error('Partial candle stub from backend');
       }
+      // When requesting older history (endTimeMs), reject stale latest-candle fallback buffers
+      if (
+        params.endTimeMs !== undefined &&
+        !res.candles.some((c) => c.time * 1000 <= params.endTimeMs!)
+      ) {
+        throw new Error('Backend returned candles newer than requested endTimeMs');
+      }
       directCtrl.abort();
       return res;
     });
 
+    const directDelayMs = params.endTimeMs !== undefined ? 0 : 60;
     const directPromise = new Promise<CandlesResponse>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         if (directCtrl.signal.aborted) {
@@ -642,7 +650,7 @@ export async function fetchCandles(params: {
             resolve(directRes);
           })
           .catch(reject);
-      }, 60);
+      }, directDelayMs);
 
       directCtrl.signal.addEventListener(
         'abort',

@@ -324,14 +324,14 @@ export function CandlestickChart({
       // Show "Jump to Latest" button whenever user scrolled left away from the live candle
       setShowJumpToLatest(range.to < len - 6);
 
-      // Infinite scroll left: load older historical candles when approaching left edge
+      // Infinite scroll left: pre-fetch older historical candles before reaching the left edge
       if (
-        range.from < 20 &&
+        range.from < 40 &&
         len >= 30 &&
         hasMoreRef.current &&
         !isLoadingMoreRef.current &&
         onLoadMoreRef.current &&
-        Date.now() - lastLoadMoreTriggerAtRef.current > 800
+        Date.now() - lastLoadMoreTriggerAtRef.current > 450
       ) {
         lastLoadMoreTriggerAtRef.current = Date.now();
         onLoadMoreRef.current();
@@ -680,6 +680,20 @@ export function CandlestickChart({
       return () => window.cancelAnimationFrame(raf);
     }
   }, [fitTrigger, recomputeBadges]);
+
+  // If user is still parked near the left edge right after a chunk finishes loading,
+  // automatically fetch the next chunk without requiring another mouse drag.
+  useEffect(() => {
+    if (isLoadingMoreHistory || !hasMoreHistory || !onLoadMoreHistory) return;
+    const ts = chartRef.current?.timeScale();
+    const range =
+      ts && typeof ts.getVisibleLogicalRange === 'function' ? ts.getVisibleLogicalRange() : null;
+    const len = candlesByTimeRef.current.size;
+    if (range && range.from < 25 && len >= 30 && Date.now() - lastLoadMoreTriggerAtRef.current > 450) {
+      lastLoadMoreTriggerAtRef.current = Date.now();
+      onLoadMoreHistory();
+    }
+  }, [isLoadingMoreHistory, hasMoreHistory, onLoadMoreHistory, candles.length]);
 
   const handleJumpToLatest = useCallback(() => {
     const ts = chartRef.current?.timeScale();

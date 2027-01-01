@@ -564,7 +564,7 @@ export function TerminalPage() {
           for (const c of prev) byTime.set(c.time, c);
           for (const c of res.candles) byTime.set(c.time, c);
           const merged = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
-          const trimmed = merged.length > 5000 ? merged.slice(merged.length - 5000) : merged;
+          const trimmed = merged.length > 10_000 ? merged.slice(merged.length - 10_000) : merged;
           void saveCachedCandles(prefs.market, prefs.symbol, prefs.timeframe, trimmed.slice(-500));
           return trimmed;
         });
@@ -628,17 +628,20 @@ export function TerminalPage() {
           return;
         }
         const older = res.candles.filter((c) => c.time < earliestTime);
-        if (older.length < 5) {
+        if (older.length === 0) {
           setHasMoreHistory(false);
+          return;
         }
-        if (older.length === 0) return;
 
         setCandles((prev) => {
           const byTime = new Map<number, Candle>();
           for (const c of older) byTime.set(c.time, c);
           for (const c of prev) byTime.set(c.time, c);
           const merged = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
-          return merged.length > 5000 ? merged.slice(merged.length - 5000) : merged;
+          if (merged.length >= 10_000) {
+            setHasMoreHistory(false);
+          }
+          return merged.length > 10_000 ? merged.slice(merged.length - 10_000) : merged;
         });
       })
       .catch(() => {
@@ -702,7 +705,7 @@ export function TerminalPage() {
           }
           if (liveCandle.time > last.time) {
             const next = [...prev, liveCandle];
-            return next.length > 5000 ? next.slice(next.length - 5000) : next;
+            return next.length > 10_000 ? next.slice(next.length - 10_000) : next;
           }
           return prev;
         });

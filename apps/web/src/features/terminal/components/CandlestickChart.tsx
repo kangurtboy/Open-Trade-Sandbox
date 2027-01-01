@@ -59,6 +59,7 @@ interface PositionedBadge {
   kind: 'B' | 'S';
   x: number;
   y: number;
+  scale: number;
   tooltip: string;
 }
 
@@ -146,6 +147,19 @@ export function CandlestickChart({
     const plotHeight = Math.max(0, (container.clientHeight || 0) - 32);
     const timeScale = chart.timeScale();
     const decimals = Math.min(Math.max(precisionRef.current, 0), 5);
+
+    // Compute adaptive pin scale from current zoom level (pixels per candle bar)
+    const logicalRange =
+      typeof timeScale.getVisibleLogicalRange === 'function'
+        ? timeScale.getVisibleLogicalRange()
+        : null;
+    const visibleBars = logicalRange ? Math.max(1, logicalRange.to - logicalRange.from) : 120;
+    const pxPerBar = plotWidth / visibleBars;
+    const scale = Number(Math.max(0.48, Math.min(1.12, 0.42 + (pxPerBar / 14) * 0.65)).toFixed(2));
+    const offsetY = Math.round(13 * scale + 3);
+    const minSpacingX = Math.max(6, Math.round(14 * scale));
+    const stackStepY = Math.max(8, Math.round(14 * scale));
+
     const next: PositionedBadge[] = [];
 
     for (const intent of intents) {
@@ -153,21 +167,35 @@ export function CandlestickChart({
       if (!candle) continue;
 
       const x = timeScale.timeToCoordinate(intent.candleTime as UTCTimestamp);
-      if (x === null || x < 12 || x > plotWidth - 12) continue;
+      if (x === null || x < 10 || x > plotWidth - 10) continue;
 
       const isBuy = intent.action === 'ENTER_LONG' || intent.action === 'EXIT_SHORT';
+      const kind: 'B' | 'S' = isBuy ? 'B' : 'S';
       const anchorPrice = isBuy ? candle.low : candle.high;
       const baseY = candleSeries.priceToCoordinate(anchorPrice);
       if (baseY === null) continue;
 
-      const y = isBuy ? baseY + 16 : baseY - 16;
-      if (y < 14 || y > plotHeight - 14) continue;
+      let y = isBuy ? baseY + offsetY : baseY - offsetY;
+
+      // Light vertical de-overlap when multiple pins cluster closely at zoomed-out scales
+      let stackCount = 0;
+      for (const prev of next) {
+        if (prev.kind === kind && Math.abs(prev.x - x) < minSpacingX && Math.abs(prev.y - y) < stackStepY) {
+          stackCount += 1;
+        }
+      }
+      if (stackCount > 0) {
+        y = isBuy ? y + stackCount * stackStepY : y - stackCount * stackStepY;
+      }
+
+      if (y < 10 || y > plotHeight - 10) continue;
 
       next.push({
         id: intent.id,
-        kind: isBuy ? 'B' : 'S',
+        kind,
         x,
         y,
+        scale,
         tooltip: `${isBuy ? 'BUY' : 'SELL'} @ ${intent.price.toFixed(decimals)} — ${intent.reason}`,
       });
     }
@@ -778,6 +806,8 @@ export function CandlestickChart({
         >
           {badges.map((b) => {
             const isBuy = b.kind === 'B';
+            const pinW = Math.round(20 * b.scale);
+            const pinH = Math.round(24 * b.scale);
             return (
               <div
                 key={b.id}
@@ -787,12 +817,12 @@ export function CandlestickChart({
                   top: `${b.y}px`,
                   transform: 'translate(-50%, -50%)',
                 }}
-                className="pointer-events-auto absolute cursor-default transition-transform hover:scale-125"
+                className="pointer-events-auto absolute cursor-default transition-transform hover:z-20 hover:scale-125"
               >
                 {isBuy ? (
                   <svg
-                    width="20"
-                    height="24"
+                    width={pinW}
+                    height={pinH}
                     viewBox="0 0 20 24"
                     className="drop-shadow-[0_2px_5px_rgba(14,203,129,0.35)]"
                     aria-label="Buy"
@@ -815,8 +845,8 @@ export function CandlestickChart({
                   </svg>
                 ) : (
                   <svg
-                    width="20"
-                    height="24"
+                    width={pinW}
+                    height={pinH}
                     viewBox="0 0 20 24"
                     className="drop-shadow-[0_2px_5px_rgba(246,70,93,0.35)]"
                     aria-label="Sell"

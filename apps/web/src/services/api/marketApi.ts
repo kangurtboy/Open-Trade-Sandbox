@@ -445,11 +445,21 @@ export async function fetchSymbols(
   options?.signal?.addEventListener('abort', onParentAbort, { once: true });
 
   const startedAt = Date.now();
+  let backendFallback: SymbolsResponse | null = null;
   try {
     const backendPromise = requestJson<SymbolsResponse>(`/api/v1/symbols?${params.toString()}`, {
       signal: backendCtrl.signal,
       timeoutMs: 25_000,
     }).then((res) => {
+      const hasTickers = res.symbols.some(
+        (s) => s.lastPrice !== undefined && s.volume24h !== undefined && s.volume24h > 0,
+      );
+      if (!hasTickers && res.symbols.length > 0) {
+        // Cache is missing 24h prices/volumes (e.g. exchangeInfo succeeded while ticker/24hr timed out).
+        // Keep it as fallback, but let direct browser ticker fetch win and enrich the cache!
+        backendFallback = res;
+        throw new Error('Backend symbol cache missing 24h ticker prices/volumes');
+      }
       directCtrl.abort();
       return res;
     });
@@ -494,6 +504,9 @@ export async function fetchSymbols(
 
     return await Promise.any([backendPromise, directPromise]);
   } catch (err) {
+    if (backendFallback) {
+      return backendFallback;
+    }
     if (options?.signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }

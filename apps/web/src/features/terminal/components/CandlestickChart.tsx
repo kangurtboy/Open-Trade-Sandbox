@@ -30,6 +30,7 @@ interface CandlestickChartProps {
   strategyIntents?: StrategyIntent[];
   strategyPriceLines?: StrategyPriceLine[];
   fitTrigger: number;
+  focusRange?: { entryTime: number; exitTime: number; seq: number } | null;
   isLoadingMoreHistory?: boolean;
   hasMoreHistory?: boolean;
   onLoadMoreHistory?: () => void;
@@ -84,6 +85,7 @@ export function CandlestickChart({
   strategyIntents = [],
   strategyPriceLines = [],
   fitTrigger,
+  focusRange = null,
   isLoadingMoreHistory = false,
   hasMoreHistory = true,
   onLoadMoreHistory,
@@ -722,6 +724,48 @@ export function CandlestickChart({
       onLoadMoreHistory();
     }
   }, [isLoadingMoreHistory, hasMoreHistory, onLoadMoreHistory, candles.length]);
+
+  // Smoothly scroll and center the chart viewport on a clicked backtest trade
+  const appliedFocusSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusRange || candles.length === 0) return;
+    if (appliedFocusSeqRef.current === focusRange.seq) return;
+
+    const firstTime = candles[0]!.time;
+    const lastTime = candles[candles.length - 1]!.time;
+    // Wait until candles covering this trade are loaded (if a deep history fetch is in progress)
+    if (focusRange.entryTime < firstTime && focusRange.exitTime < firstTime) return;
+    if (focusRange.entryTime > lastTime && focusRange.exitTime > lastTime) return;
+
+    const findNearestIdx = (targetTime: number): number => {
+      let lo = 0;
+      let hi = candles.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (candles[mid]!.time < targetTime) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+
+    const entryIdx = findNearestIdx(focusRange.entryTime);
+    const exitIdx = Math.max(entryIdx, findNearestIdx(focusRange.exitTime));
+    const span = Math.max(1, exitIdx - entryIdx);
+    const pad = Math.max(22, Math.min(80, Math.round(span * 0.7)));
+    const fromIdx = Math.max(0, entryIdx - pad);
+    const toIdx = Math.min(candles.length + 5, Math.max(exitIdx + pad, entryIdx + 44));
+
+    appliedFocusSeqRef.current = focusRange.seq;
+    const raf = window.requestAnimationFrame(() => {
+      const ts = chartRef.current?.timeScale();
+      if (ts && typeof ts.setVisibleLogicalRange === 'function') {
+        ts.setVisibleLogicalRange({ from: fromIdx, to: toIdx });
+      }
+      setShowJumpToLatest(toIdx < candles.length - 4);
+      recomputeBadges();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [focusRange, candles, recomputeBadges]);
 
   const handleJumpToLatest = useCallback(() => {
     const ts = chartRef.current?.timeScale();

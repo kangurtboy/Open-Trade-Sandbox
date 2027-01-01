@@ -1,4 +1,4 @@
-import type { BacktestResponse } from '@ots/shared';
+import type { BacktestResponse, BacktestTrade } from '@ots/shared';
 import {
   AlertTriangle,
   ChevronDown,
@@ -18,6 +18,7 @@ interface BacktestReportPanelProps {
   report: BacktestResponse;
   pricePrecision: number;
   drawerTabs?: ReactNode;
+  onSelectTrade?: (trade: BacktestTrade) => void;
   onAnalyzeWithAi?: () => void;
   onGoToDemo?: () => void;
   onClose: () => void;
@@ -97,6 +98,7 @@ export function BacktestReportPanel({
   report,
   pricePrecision,
   drawerTabs,
+  onSelectTrade,
   onAnalyzeWithAi,
   onGoToDemo,
   onClose,
@@ -104,6 +106,7 @@ export function BacktestReportPanel({
   const [collapsed, setCollapsed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [tab, setTab] = useState<'equity' | 'trades' | 'assumptions'>('equity');
+  const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
 
   const { metrics, snapshot, trades, dataGaps, riskRejections, assumptions } = report;
   const pnlPositive = metrics.netPnl >= 0;
@@ -426,46 +429,60 @@ export function BacktestReportPanel({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/40 dark:divide-white/5">
-                    {trades.map((tr) => (
-                      <tr key={tr.id}>
-                        <td className="py-1.5 pr-2">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              tr.side === 'LONG'
-                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                    {trades.map((tr) => {
+                      const isSelected = selectedTradeId === tr.id;
+                      return (
+                        <tr
+                          key={tr.id}
+                          data-testid={`backtest-trade-row-${tr.id}`}
+                          title="Нажмите, чтобы показать эту сделку на графике"
+                          onClick={() => {
+                            setSelectedTradeId(tr.id);
+                            onSelectTrade?.(tr);
+                          }}
+                          className={`transition-colors ${
+                            onSelectTrade ? 'cursor-pointer hover:bg-sky-500/10' : ''
+                          } ${isSelected ? 'bg-sky-500/15' : ''}`}
+                        >
+                          <td className="py-1.5 pr-2">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                tr.side === 'LONG'
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                              }`}
+                            >
+                              {tr.side}
+                            </span>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            {tr.entryPrice.toFixed(decimals)}{' '}
+                            <span className="text-[10px] text-slate-400">
+                              {formatDate(tr.entryTime)}
+                            </span>
+                          </td>
+                          <td className="py-1.5 pr-2">
+                            {tr.exitPrice.toFixed(decimals)}{' '}
+                            <span className="text-[10px] text-slate-400">
+                              {formatDate(tr.exitTime)}
+                            </span>
+                          </td>
+                          <td className="py-1.5 pr-2">{tr.quantity}</td>
+                          <td className="py-1.5 pr-2 text-slate-500">
+                            ${tr.feesPaid.toFixed(3)} / ${tr.fundingPaid.toFixed(3)}
+                          </td>
+                          <td
+                            className={`py-1.5 text-right font-semibold ${
+                              tr.netPnl >= 0 ? 'text-emerald-500' : 'text-rose-500'
                             }`}
                           >
-                            {tr.side}
-                          </span>
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          {tr.entryPrice.toFixed(decimals)}{' '}
-                          <span className="text-[10px] text-slate-400">
-                            {formatDate(tr.entryTime)}
-                          </span>
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          {tr.exitPrice.toFixed(decimals)}{' '}
-                          <span className="text-[10px] text-slate-400">
-                            {formatDate(tr.exitTime)}
-                          </span>
-                        </td>
-                        <td className="py-1.5 pr-2">{tr.quantity}</td>
-                        <td className="py-1.5 pr-2 text-slate-500">
-                          ${tr.feesPaid.toFixed(3)} / ${tr.fundingPaid.toFixed(3)}
-                        </td>
-                        <td
-                          className={`py-1.5 text-right font-semibold ${
-                            tr.netPnl >= 0 ? 'text-emerald-500' : 'text-rose-500'
-                          }`}
-                        >
-                          {tr.netPnl >= 0 ? '+' : ''}
-                          {tr.netPnl.toFixed(2)} ({tr.returnPct >= 0 ? '+' : ''}
-                          {tr.returnPct.toFixed(1)}%)
-                        </td>
-                      </tr>
-                    ))}
+                            {tr.netPnl >= 0 ? '+' : ''}
+                            {tr.netPnl.toFixed(2)} ({tr.returnPct >= 0 ? '+' : ''}
+                            {tr.returnPct.toFixed(1)}%)
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

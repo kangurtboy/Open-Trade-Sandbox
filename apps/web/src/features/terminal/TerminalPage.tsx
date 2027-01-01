@@ -2,6 +2,7 @@ import {
   TIMEFRAME_MS,
   type BacktestExecutionConfig,
   type BacktestResponse,
+  type BacktestTrade,
   type BatchBacktestJobState,
   type Candle,
   type MarketId,
@@ -269,6 +270,11 @@ export function TerminalPage() {
   const [backtestError, setBacktestError] = useState<string | null>(null);
   const [batchJob, setBatchJob] = useState<BatchBacktestJobState | null>(null);
   const [isBatchStarting, setIsBatchStarting] = useState(false);
+  const [focusTradeRange, setFocusTradeRange] = useState<{
+    entryTime: number;
+    exitTime: number;
+    seq: number;
+  } | null>(null);
 
   // Paper Trading DEMO state (persisted both on server disk & client UI)
   const [paperState, setPaperState] = useState<PaperStateResponse | null>(null);
@@ -1081,6 +1087,62 @@ export function TerminalPage() {
     };
   }, [activeBatchId, activeBatchStatus]);
 
+  const handleFocusBacktestTrade = useCallback(
+    (trade: BacktestTrade) => {
+      if (!backtestReport) return;
+      const snap = backtestReport.snapshot;
+      setShowStrategyOnChart(true);
+
+      // Ensure chart displays the backtest's market, symbol, and timeframe
+      if (
+        prefs.market !== snap.market ||
+        prefs.symbol !== snap.symbol ||
+        prefs.timeframe !== snap.timeframe
+      ) {
+        setPrefs((prev) => ({
+          ...prev,
+          market: snap.market,
+          symbol: snap.symbol,
+          timeframe: snap.timeframe,
+        }));
+      }
+
+      const seq = Date.now();
+      setFocusTradeRange({
+        entryTime: trade.entryTime,
+        exitTime: trade.exitTime,
+        seq,
+      });
+
+      // If this trade occurred earlier than the currently loaded chart candles,
+      // fetch the historical slice covering the trade so the chart jumps straight to it!
+      const earliestLoaded = earliestCandleTimeRef.current;
+      if (earliestLoaded === null || trade.entryTime < earliestLoaded) {
+        const tfSec = Math.max(60, Math.floor(TIMEFRAME_MS[snap.timeframe] / 1000));
+        const endTimeMs = (trade.exitTime + tfSec * 80) * 1000;
+        void fetchCandles({
+          market: snap.market,
+          symbol: snap.symbol,
+          timeframe: snap.timeframe,
+          limit: 1000,
+          endTimeMs,
+        })
+          .then((res) => {
+            if (res.candles.length === 0) return;
+            setCandles((prev) => {
+              const byTime = new Map<number, Candle>();
+              for (const c of res.candles) byTime.set(c.time, c);
+              for (const c of prev) byTime.set(c.time, c);
+              const merged = Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+              return merged.length > 10_000 ? merged.slice(merged.length - 10_000) : merged;
+            });
+          })
+          .catch(() => {});
+      }
+    },
+    [backtestReport, prefs.market, prefs.symbol, prefs.timeframe],
+  );
+
   const handleOpenBatchCoinOnChart = useCallback(
     (symbol: string, detail: BacktestResponse) => {
       setPrefs((prev) => ({ ...prev, symbol }));
@@ -1574,6 +1636,7 @@ export function TerminalPage() {
                       : []
                   }
                   fitTrigger={fitTrigger}
+                  focusRange={focusTradeRange}
                   isLoadingMoreHistory={isLoadingMoreHistory}
                   hasMoreHistory={hasMoreHistory}
                   onLoadMoreHistory={handleLoadMoreHistory}
@@ -1710,6 +1773,7 @@ export function TerminalPage() {
                         report={backtestReport}
                         pricePrecision={pricePrecision}
                         drawerTabs={drawerTabsNode}
+                        onSelectTrade={handleFocusBacktestTrade}
                         onAnalyzeWithAi={() => {
                           setAiInitialTab('backtest');
                           setIsAiAssistantOpen(true);

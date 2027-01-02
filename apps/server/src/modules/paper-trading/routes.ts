@@ -29,7 +29,6 @@ const startSessionSchema = z.object({
     takeProfitPct: z.coerce.number().min(0).max(200).optional(),
     trailingStopPct: z.coerce.number().min(0).max(50).optional(),
     trailingActivationPct: z.coerce.number().min(0).max(200).optional(),
-    holdUntilSlTp: z.boolean().optional(),
     makerFeeBpsOverride: z.coerce.number().min(0).max(100).optional(),
     takerFeeBpsOverride: z.coerce.number().min(0).max(100).optional(),
     useExchangeFunding: z.boolean().default(true),

@@ -1098,20 +1098,8 @@ export class PaperTradingEngine {
           (intent) => intent.candleTime > (this.session?.lastProcessedCandleTime ?? 0),
         );
 
-        const execCfg = this.session.execution;
-        const hasProtectiveExits =
-          (execCfg.stopLossPct ?? 0) > 0 ||
-          (execCfg.takeProfitPct ?? 0) > 0 ||
-          (execCfg.atrSlMultiplier ?? 0) > 0 ||
-          (execCfg.atrTpMultiplier ?? 0) > 0 ||
-          (execCfg.trailingStopPct ?? 0) > 0;
-        const holdUntilSlTp = Boolean(execCfg.holdUntilSlTp) && hasProtectiveExits;
-
         for (const intent of newIntents) {
           const existingPos = this.positions.get(this.session.symbol);
-          if (holdUntilSlTp && existingPos) {
-            continue;
-          }
           // Execute live signals strictly at the current live market price (markPrice), never stale open
           const execPrice = markPrice;
 

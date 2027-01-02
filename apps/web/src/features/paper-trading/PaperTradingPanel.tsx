@@ -396,25 +396,6 @@ export function PaperTradingPanel({
             />
           </div>
         </div>
-        {(config.stopLossPct ?? 0) > 0 ||
-        (config.takeProfitPct ?? 0) > 0 ||
-        (config.trailingStopPct ?? 0) > 0 ? (
-          <label
-            className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-white/35 px-2 py-1 dark:border-white/10 dark:bg-white/[0.03]"
-            title="Позиция не закрывается по обратному сигналу стратегии — ждёт SL, TP или Trailing Stop"
-          >
-            <span className="text-[10px] font-medium text-slate-700 dark:text-slate-300">
-              Ждать SL / TP (без реверса)
-            </span>
-            <input
-              type="checkbox"
-              disabled={isActive}
-              checked={Boolean(config.holdUntilSlTp)}
-              onChange={(e) => onChangeConfig({ ...config, holdUntilSlTp: e.target.checked })}
-              className="h-3.5 w-3.5 accent-slate-700 disabled:opacity-60 dark:accent-slate-300"
-            />
-          </label>
-        ) : null}
         {(config.trailingStopPct ?? 0) > 0 ? (
           <div className="space-y-1">
             <label

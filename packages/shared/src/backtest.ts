@@ -45,7 +45,6 @@ export interface BacktestExecutionConfig {
   atrSlMultiplier?: number; // Causal ATR(14) multiplier for dynamic Stop Loss; 0/undefined = fixed stopLossPct
   atrTpMultiplier?: number; // Causal ATR(14) multiplier for dynamic Take Profit; 0/undefined = fixed takeProfitPct
   cooldownBarsAfterSl?: number; // Number of bars to skip new entries after a Stop Loss exit
-  holdUntilSlTp?: boolean; // When true (with active SL/TP/Trail), ignore opposite strategy signals and hold until SL/TP/Trail/Liquidation
   excludeFormingCandle?: boolean; // When true, drops the final still-forming candle before strategy evaluation
   makerFeeBpsOverride?: number;
   takerFeeBpsOverride?: number;

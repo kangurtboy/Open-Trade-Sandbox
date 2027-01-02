@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { exportBacktestReportJson, exportTradesCsv } from '../../services/exportUtils';
+import { formatStrategyParamsCompact } from './formatStrategySummary';
 
 interface BacktestReportPanelProps {
   report: BacktestResponse;
@@ -111,6 +112,7 @@ export function BacktestReportPanel({
   const { metrics, snapshot, trades, dataGaps, riskRejections, assumptions } = report;
   const pnlPositive = metrics.netPnl >= 0;
   const decimals = Math.min(Math.max(pricePrecision, 0), 5);
+  const paramsSummary = formatStrategyParamsCompact(snapshot.strategyId, snapshot.params);
 
   return (
     <section
@@ -123,7 +125,12 @@ export function BacktestReportPanel({
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {drawerTabs}
           <span className="font-semibold text-slate-900 dark:text-white">
-            Отчёт бэктеста: {snapshot.strategyId}
+            {snapshot.strategyId}
+            {paramsSummary ? (
+              <span className="ml-1 font-mono text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                ({paramsSummary})
+              </span>
+            ) : null}
           </span>
           <span className="font-mono text-[11px] text-slate-500">
             {snapshot.symbol} · {snapshot.timeframe} · {snapshot.candlesCount} свечей ·{' '}

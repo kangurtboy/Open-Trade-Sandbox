@@ -23,6 +23,10 @@ import {
   downloadBatchAiExportJson,
   fetchBatchCoinDetailApi,
 } from '../../services/api/backtestApi';
+import {
+  formatExecutionCompact,
+  formatStrategyParamsCompact,
+} from './formatStrategySummary';
 
 interface BatchBacktestReportPanelProps {
   batch: BatchBacktestJobState;
@@ -166,6 +170,12 @@ export function BatchBacktestReportPanel({
       .finally(() => setIsExporting(false));
   };
 
+  const paramsSummary = useMemo(
+    () => formatStrategyParamsCompact(batch.strategyId, batch.params),
+    [batch.strategyId, batch.params],
+  );
+  const execSummary = useMemo(() => formatExecutionCompact(batch.execution), [batch.execution]);
+
   return (
     <section
       data-testid="batch-backtest-report"
@@ -173,14 +183,22 @@ export function BatchBacktestReportPanel({
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/30 pb-2 dark:border-white/10">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {drawerTabs}
           <span className="font-bold text-slate-900 dark:text-white">
-            Мульти-тест: {batch.strategyName}
+            {batch.strategyName}
+            {paramsSummary ? (
+              <span className="ml-1 font-mono text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                ({paramsSummary})
+              </span>
+            ) : null}
           </span>
-          <span className="glass-control rounded-lg px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:text-slate-300">
-            {batch.timeframe} · {batch.candleLimit} свечей ·{' '}
-            {batch.mode === 'random' ? 'Случайные' : 'Выбранные'} ({batch.totalSymbols})
+          <span
+            data-testid="batch-config-summary"
+            className="glass-control rounded-lg px-2 py-0.5 font-mono text-[10px] text-slate-600 dark:text-slate-300"
+          >
+            {batch.timeframe} · {batch.candleLimit}св. · {execSummary} ·{' '}
+            {batch.mode === 'random' ? 'Случ.' : 'Выбр.'} ({batch.totalSymbols})
           </span>
           {batch.status === 'running' ? (
             <span className="rounded-lg bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-300">

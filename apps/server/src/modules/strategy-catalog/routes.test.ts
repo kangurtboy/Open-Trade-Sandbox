@@ -55,12 +55,11 @@ describe('Strategy API routes', () => {
 
     const listRes = await app.inject({ method: 'GET', url: '/api/v1/strategies' });
     expect(listRes.statusCode).toBe(200);
-    expect(listRes.json().strategies).toHaveLength(4);
+    expect(listRes.json().strategies).toHaveLength(3);
     expect(listRes.json().strategies.map((s: { id: string }) => s.id)).toEqual([
       'ema-crossover',
       'rsi-mean-reversion',
       'macd-signal',
-      'grid-trading',
     ]);
 
     const badVal = await app.inject({

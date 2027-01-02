@@ -6,7 +6,6 @@ import type {
   StrategyIntent,
 } from '@ots/shared';
 import { describe, expect, it } from 'vitest';
-import { GridTradingStrategy } from '../strategy-catalog/gridTradingStrategy.js';
 import type { StrategyImplementation } from '../strategy-catalog/types.js';
 import { PaperTradingEngine } from './engine.js';
 
@@ -267,22 +266,6 @@ describe('PaperTradingEngine (DEMO)', () => {
     const afterManualClose = engine.closePositionManual('ETHUSDT', 2000);
     expect(afterManualClose.positions).toHaveLength(0);
     expect(afterManualClose.trades).toHaveLength(1);
-
-    // Grid strategy with fixed anchorPrice must produce identical priceLines even as candles[0] shifts!
-    const grid = new GridTradingStrategy();
-    const outA = grid.evaluate(makeCandles([100, 101, 102, 103]), {
-      gridLevels: 5,
-      rangePercent: 4,
-      anchorPrice: 100,
-      direction: 'both',
-    });
-    const outB = grid.evaluate(makeCandles([115, 116, 117, 118]), {
-      gridLevels: 5,
-      rangePercent: 4,
-      anchorPrice: 100,
-      direction: 'both',
-    });
-    expect(outA.priceLines).toEqual(outB.priceLines);
   });
 
   it('triggers live Stop Loss / Take Profit and emits Entry/SL/TP/Liq chart priceLines in DEMO', () => {

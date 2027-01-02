@@ -1,7 +1,6 @@
 import type { StrategyDefinitionMeta, StrategyValidationResult } from '@ots/shared';
 import { AppError } from '../../shared/errors.js';
 import { EmaCrossoverStrategy } from './emaCrossoverStrategy.js';
-import { GridTradingStrategy } from './gridTradingStrategy.js';
 import { MacdSignalStrategy } from './macdSignalStrategy.js';
 import { RsiMeanReversionStrategy } from './rsiMeanReversionStrategy.js';
 import type { StrategyImplementation } from './types.js';
@@ -15,7 +14,6 @@ export class StrategyRegistry {
       new EmaCrossoverStrategy(),
       new RsiMeanReversionStrategy(),
       new MacdSignalStrategy(),
-      new GridTradingStrategy(),
     ],
   ) {
     for (const strategy of initial) {

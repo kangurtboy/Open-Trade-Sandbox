@@ -112,7 +112,7 @@ describe('Backtesting compare & parameter sweep API routes', () => {
       });
       expect(compareRes.statusCode).toBe(200);
       const compare = compareRes.json();
-      expect(compare.results.length).toBe(4);
+      expect(compare.results.length).toBe(3);
       // Sorted descending by netPnl
       for (let i = 1; i < compare.results.length; i++) {
         expect(compare.results[i - 1].metrics.netPnl).toBeGreaterThanOrEqual(

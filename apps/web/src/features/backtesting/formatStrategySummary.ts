@@ -39,19 +39,14 @@ export function formatStrategyParamsCompact(
     return parts.join(' · ');
   }
 
-  if (strategyId === 'bollinger-breakout') {
-    const period = params.period ?? 20;
-    const std = params.stdDev ?? params.multiplier ?? 2;
-    parts.push(`${period}, ${std}σ`);
+  if (strategyId === 'macd-signal') {
+    const fast = params.fastPeriod ?? 12;
+    const slow = params.slowPeriod ?? 26;
+    const sig = params.signalPeriod ?? 9;
+    parts.push(`${fast}/${slow}/${sig}`);
     const dir = formatDirection(params.direction);
     if (dir) parts.push(dir);
     return parts.join(' · ');
-  }
-
-  if (strategyId === 'grid-trading') {
-    if (params.gridLevels !== undefined) parts.push(`${params.gridLevels}ур.`);
-    if (params.rangePct !== undefined) parts.push(`±${params.rangePct}%`);
-    return parts.join(' ');
   }
 
   // Fallback for custom Strategy Lab scripts

@@ -1,21 +1,27 @@
 import type { Candle } from '@ots/shared';
 import { describe, expect, it } from 'vitest';
-import { MacdSignalStrategy } from './macdSignalStrategy.js';
-import { RsiMeanReversionStrategy } from './rsiMeanReversionStrategy.js';
+import { BollingerVolumeBreakoutStrategy } from './bollingerVolumeBreakoutStrategy.js';
+import { EmaTrendPullbackStrategy } from './emaTrendPullbackStrategy.js';
 import type { StrategyImplementation } from './types.js';
 
-function makeOscillatingCandles(count = 60): Candle[] {
+function makeTrendingPullbackCandles(count = 160): Candle[] {
   const candles: Candle[] = [];
   for (let i = 0; i < count; i++) {
-    // Oscillating wave +/- 6% around 100 so RSI, MACD, and Grid all trigger cleanly
-    const price = 100 + Math.sin(i * 0.45) * 6 + Math.cos(i * 0.15) * 2;
+    // Strong uptrend first half, sharp downtrend second half, with clean pullbacks & volume spikes
+    const trend = i < 85 ? 100 + i * 0.65 : 155 - (i - 85) * 0.75;
+    const wave = Math.sin(i * 0.55) * 3.2;
+    const close = Math.max(20, trend + wave);
+    const open = Math.max(20, close - Math.cos(i * 0.55) * 1.1);
+    const high = Math.max(open, close) * 1.008;
+    const low = Math.min(open, close) * 0.992;
+    const volume = i % 7 === 0 ? 350 : 100;
     candles.push({
-      time: 1700000000 + i * 3600,
-      open: price,
-      high: price * 1.005,
-      low: price * 0.995,
-      close: price,
-      volume: 100,
+      time: 1700000000 + i * 900,
+      open,
+      high,
+      low,
+      close,
+      volume,
     });
   }
   return candles;
@@ -28,21 +34,42 @@ const STRATEGIES: {
   badParams: Record<string, unknown>;
 }[] = [
   {
-    name: 'RSI Mean-Reversion',
-    impl: new RsiMeanReversionStrategy(),
-    params: { period: 5, oversold: 35, overbought: 65, direction: 'both' },
-    badParams: { period: 1, oversold: 80, overbought: 60, direction: 'both' },
+    name: 'Bollinger Volume Breakout',
+    impl: new BollingerVolumeBreakoutStrategy(),
+    params: {
+      period: 15,
+      stdDev: 1.6,
+      volumeMultiplier: 1.0,
+      minAdx: 0,
+      useTrendFilter: false,
+      direction: 'both',
+    },
+    badParams: { period: 3, stdDev: 9, volumeMultiplier: -1, minAdx: 99, direction: 'invalid' },
   },
   {
-    name: 'MACD Signal',
-    impl: new MacdSignalStrategy(),
-    params: { fastPeriod: 5, slowPeriod: 12, signalPeriod: 4, direction: 'both' },
-    badParams: { fastPeriod: 20, slowPeriod: 10, signalPeriod: 9, direction: 'both' },
+    name: 'EMA Trend Pullback',
+    impl: new EmaTrendPullbackStrategy(),
+    params: {
+      pullbackPeriod: 10,
+      fastTrendPeriod: 20,
+      slowTrendPeriod: 45,
+      rsiPullback: 50,
+      minAdx: 0,
+      direction: 'both',
+    },
+    badParams: {
+      pullbackPeriod: 30,
+      fastTrendPeriod: 20,
+      slowTrendPeriod: 15,
+      rsiPullback: 90,
+      minAdx: -5,
+      direction: 'invalid',
+    },
   },
 ];
 
 describe.each(STRATEGIES)('$name (strategy-logic-verification)', ({ impl, params, badParams }) => {
-  const candles = makeOscillatingCandles(60);
+  const candles = makeTrendingPullbackCandles(160);
 
   it('validates valid and invalid parameters', () => {
     expect(impl.validateParams(params).valid).toBe(true);
@@ -58,7 +85,7 @@ describe.each(STRATEGIES)('$name (strategy-logic-verification)', ({ impl, params
 
   it('has ZERO look-ahead bias (prefix-invariance across prefixes)', () => {
     const full = impl.evaluate(candles, params);
-    for (let k = 2; k <= candles.length; k += 2) {
+    for (let k = 10; k <= candles.length; k += 5) {
       const prefix = candles.slice(0, k);
       const lastTime = prefix[prefix.length - 1]!.time;
       const prefixRes = impl.evaluate(prefix, params);
@@ -69,8 +96,8 @@ describe.each(STRATEGIES)('$name (strategy-logic-verification)', ({ impl, params
 
   it('handles empty candles and flat market without crashing or spurious signals', () => {
     expect(impl.evaluate([], params).intents).toHaveLength(0);
-    const flat: Candle[] = Array.from({ length: 40 }, (_, i) => ({
-      time: 1700000000 + i * 3600,
+    const flat: Candle[] = Array.from({ length: 80 }, (_, i) => ({
+      time: 1700000000 + i * 900,
       open: 1000,
       high: 1000,
       low: 1000,

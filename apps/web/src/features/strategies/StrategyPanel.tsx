@@ -55,15 +55,15 @@ const STRATEGY_RULES: Record<
     entry: 'Пересечение быстрой и медленной EMA на закрытой свече (+ фильтры EMA 200 / ADX)',
     exit: 'Обратное пересечение EMA, либо SL / TP / Trailing Stop в Тесте и Демо',
   },
-  'rsi-mean-reversion': {
-    market: 'Боковик / Контртренд',
-    entry: 'Лонг при выходе RSI из перепроданности, Шорт — из перекупленности',
-    exit: 'Возврат RSI к центральной зоне, обратный сигнал или SL / TP',
+  'bollinger-volume-breakout': {
+    market: 'Импульс / Пробой',
+    entry: 'Пробой верхней/нижней полосы Bollinger при всплеске объёма + ADX (+ опц. EMA 200)',
+    exit: 'Возврат цены к средней линии BB (SMA) или SL / TP / Trailing Stop',
   },
-  'macd-signal': {
-    market: 'Импульс / Тренд',
-    entry: 'Пересечение линии MACD и сигнальной линии на закрытой свече',
-    exit: 'Обратное пересечение MACD или SL / TP / Trailing Stop',
+  'ema-trend-pullback': {
+    market: 'Тренд (откат)',
+    entry: 'Вход по тренду (EMA 50/200 + ADX) после отката к быстрой EMA / RSI при возврате свечи',
+    exit: 'Смена главного тренда EMA или SL / TP / Trailing Stop',
   },
 };
 

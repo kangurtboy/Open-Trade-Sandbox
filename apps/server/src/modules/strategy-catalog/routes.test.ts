@@ -58,8 +58,8 @@ describe('Strategy API routes', () => {
     expect(listRes.json().strategies).toHaveLength(3);
     expect(listRes.json().strategies.map((s: { id: string }) => s.id)).toEqual([
       'ema-crossover',
-      'rsi-mean-reversion',
-      'macd-signal',
+      'bollinger-volume-breakout',
+      'ema-trend-pullback',
     ]);
 
     const badVal = await app.inject({

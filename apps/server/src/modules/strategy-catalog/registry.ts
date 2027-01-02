@@ -1,8 +1,8 @@
 import type { StrategyDefinitionMeta, StrategyValidationResult } from '@ots/shared';
 import { AppError } from '../../shared/errors.js';
+import { BollingerVolumeBreakoutStrategy } from './bollingerVolumeBreakoutStrategy.js';
 import { EmaCrossoverStrategy } from './emaCrossoverStrategy.js';
-import { MacdSignalStrategy } from './macdSignalStrategy.js';
-import { RsiMeanReversionStrategy } from './rsiMeanReversionStrategy.js';
+import { EmaTrendPullbackStrategy } from './emaTrendPullbackStrategy.js';
 import type { StrategyImplementation } from './types.js';
 
 export class StrategyRegistry {
@@ -12,8 +12,8 @@ export class StrategyRegistry {
   constructor(
     initial: StrategyImplementation[] = [
       new EmaCrossoverStrategy(),
-      new RsiMeanReversionStrategy(),
-      new MacdSignalStrategy(),
+      new BollingerVolumeBreakoutStrategy(),
+      new EmaTrendPullbackStrategy(),
     ],
   ) {
     for (const strategy of initial) {

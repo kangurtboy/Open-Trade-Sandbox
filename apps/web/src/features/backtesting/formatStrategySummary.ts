@@ -29,21 +29,30 @@ export function formatStrategyParamsCompact(
     return parts.join(' · ');
   }
 
-  if (strategyId === 'rsi-mean-reversion') {
-    const period = params.period ?? params.rsiPeriod ?? 14;
-    const os = params.oversold ?? 30;
-    const ob = params.overbought ?? 70;
-    parts.push(`${period} (${os}/${ob})`);
+  if (strategyId === 'bollinger-volume-breakout') {
+    const period = params.period ?? 20;
+    const std = params.stdDev ?? 2;
+    parts.push(`BB(${period},${std}σ)`);
+    if (typeof params.volumeMultiplier === 'number' && params.volumeMultiplier > 0) {
+      parts.push(`Vol≥${params.volumeMultiplier}×`);
+    }
+    if (typeof params.minAdx === 'number' && params.minAdx > 0) {
+      parts.push(`ADX≥${params.minAdx}`);
+    }
+    if (params.useTrendFilter === true) parts.push('EMA200');
     const dir = formatDirection(params.direction);
     if (dir) parts.push(dir);
     return parts.join(' · ');
   }
 
-  if (strategyId === 'macd-signal') {
-    const fast = params.fastPeriod ?? 12;
-    const slow = params.slowPeriod ?? 26;
-    const sig = params.signalPeriod ?? 9;
-    parts.push(`${fast}/${slow}/${sig}`);
+  if (strategyId === 'ema-trend-pullback') {
+    parts.push(
+      `${params.pullbackPeriod ?? 20}/${params.fastTrendPeriod ?? 50}/${params.slowTrendPeriod ?? 200}`,
+    );
+    if (params.rsiPullback !== undefined) parts.push(`RSI ${params.rsiPullback}`);
+    if (typeof params.minAdx === 'number' && params.minAdx > 0) {
+      parts.push(`ADX≥${params.minAdx}`);
+    }
     const dir = formatDirection(params.direction);
     if (dir) parts.push(dir);
     return parts.join(' · ');

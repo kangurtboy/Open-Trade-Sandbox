@@ -373,6 +373,13 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
   );
   const maintenanceMarginRate = 0.005; // 0.5% isolated futures maintenance margin
   const cooldownBarsAfterSl = Math.max(0, Math.floor(input.execution.cooldownBarsAfterSl ?? 0));
+  const hasProtectiveExits =
+    (input.execution.stopLossPct ?? 0) > 0 ||
+    (input.execution.takeProfitPct ?? 0) > 0 ||
+    (input.execution.atrSlMultiplier ?? 0) > 0 ||
+    (input.execution.atrTpMultiplier ?? 0) > 0 ||
+    (input.execution.trailingStopPct ?? 0) > 0;
+  const holdUntilSlTp = Boolean(input.execution.holdUntilSlTp) && hasProtectiveExits;
   let cooldownUntilIndex = -1;
   let liquidationsCount = 0;
 
@@ -397,6 +404,11 @@ export function runBacktest(input: RunBacktestInput): BacktestResponse {
         : cash;
       const currDdPct =
         peakEquity > 0 ? Math.max(0, ((peakEquity - currentEquityBeforeExec) / peakEquity) * 100) : 0;
+
+      if (holdUntilSlTp && posState.current) {
+        // Position is already open and user enabled "Hold until SL/TP" — ignore opposite/exit strategy signals
+        continue;
+      }
 
       if (pendingIntent.action === 'ENTER_LONG') {
         if (posState.current?.side === 'SHORT') {

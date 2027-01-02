@@ -96,6 +96,9 @@ export function formatExecutionCompact(execution: BacktestExecutionConfig): stri
   if ((execution.cooldownBarsAfterSl ?? 0) > 0) {
     parts.push(`CD ${execution.cooldownBarsAfterSl}`);
   }
+  if (execution.holdUntilSlTp) {
+    parts.push('Hold SL/TP');
+  }
 
   return parts.join(' · ');
 }

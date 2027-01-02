@@ -32,6 +32,7 @@ const executionSchema = z.object({
   atrSlMultiplier: z.coerce.number().min(0).max(20).optional(),
   atrTpMultiplier: z.coerce.number().min(0).max(40).optional(),
   cooldownBarsAfterSl: z.coerce.number().int().min(0).max(100).optional(),
+  holdUntilSlTp: z.boolean().optional(),
   excludeFormingCandle: z.boolean().default(true),
   makerFeeBpsOverride: z.coerce.number().min(0).max(100).optional(),
   takerFeeBpsOverride: z.coerce.number().min(0).max(100).optional(),
